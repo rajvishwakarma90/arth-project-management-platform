@@ -1,34 +1,42 @@
 /*
- * One project: details, its tasks (with filters) and its members.
+ * One project: header with progress, its tasks as a KANBAN BOARD (default)
+ * or a LIST, and the members panel.
  *
  * Buttons are shown only when the PBAC rules allow them
- * (project.is_owner from the API). The backend checks again anyway.
+ * (project.is_owner / task.permissions from the API). The backend checks
+ * again on every request anyway.
  */
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { membersApi, projectsApi, tasksApi } from "../api/endpoints";
+import Avatar from "../components/Avatar";
+import Icon from "../components/Icon";
+import KanbanBoard from "../components/KanbanBoard";
 import ProjectForm from "../components/ProjectForm";
 import TaskFilters from "../components/TaskFilters";
 import TaskForm from "../components/TaskForm";
 import TaskTable from "../components/TaskTable";
-import { EmptyState, ErrorMessage, Loader, Modal, Pagination, SuccessMessage } from "../components/ui";
+import { EmptyState, ErrorMessage, Modal, Pagination, ProgressBar, Skeleton } from "../components/ui";
+import { useFeedback } from "../context/FeedbackContext";
+import useDebounce from "../hooks/useDebounce";
 import useTaskList from "../hooks/useTaskList";
-import { formatDate, getErrorMessage } from "../utils/helpers";
+import { cleanParams, formatDate, getErrorMessage } from "../utils/helpers";
 
 export default function ProjectDetailsPage() {
   const { projectId } = useParams();
   const navigate = useNavigate();
+  const { toast, confirm } = useFeedback();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const view = searchParams.get("view") === "list" ? "list" : "board";
 
   const [project, setProject] = useState(null);
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [modal, setModal] = useState(null); // "edit-project" | "new-task" | null
 
   // ---- load project + members ----
   const loadProject = useCallback(async () => {
-    setLoading(true);
     setError("");
     try {
       const [projectData, memberData] = await Promise.all([projectsApi.get(projectId), membersApi.list(projectId)]);
@@ -42,117 +50,194 @@ export default function ProjectDetailsPage() {
   }, [projectId]);
 
   useEffect(() => {
+    setLoading(true);
     loadProject();
   }, [loadProject]);
 
-  // ---- tasks of this project (filters + pagination) ----
+  // ---- LIST view: filters + pagination ----
   const fetchTasks = useCallback((params) => tasksApi.listForProject(projectId, params), [projectId]);
-  const tasks = useTaskList(fetchTasks);
+  const list = useTaskList(fetchTasks);
 
-  function flash(message) {
-    setNotice(message);
-    setTimeout(() => setNotice(""), 3000);
+  // ---- BOARD view: all tasks of the project (max 100), search + priority filter ----
+  const [boardFilters, setBoardFilters] = useState({ search: "", priority: "" });
+  const boardSearch = useDebounce(boardFilters.search);
+  const [boardTasks, setBoardTasks] = useState([]);
+  const [boardLoading, setBoardLoading] = useState(true);
+
+  const loadBoard = useCallback(async () => {
+    try {
+      const data = await tasksApi.listForProject(
+        projectId,
+        cleanParams({ search: boardSearch, priority: boardFilters.priority, sort_by: "priority", order: "desc", limit: 100 })
+      );
+      setBoardTasks(data.items);
+    } catch (err) {
+      toast.error(getErrorMessage(err));
+    } finally {
+      setBoardLoading(false);
+    }
+  }, [projectId, boardSearch, boardFilters.priority, toast]);
+
+  useEffect(() => {
+    loadBoard();
+  }, [loadBoard]);
+
+  function refreshAll() {
+    loadProject();
+    loadBoard();
+    list.reload();
   }
 
-  // ---- actions ----
+  // ---- drag & drop on the board ----
+  async function handleMove(task, newStatus) {
+    const previous = boardTasks;
+    // "optimistic update": move the card immediately, undo if the API says no
+    setBoardTasks((tasks) => tasks.map((t) => (t.id === task.id ? { ...t, status: newStatus } : t)));
+    try {
+      const updated = await tasksApi.updateStatus(task.id, newStatus);
+      setBoardTasks((tasks) => tasks.map((t) => (t.id === task.id ? updated : t)));
+      toast.success(`"${task.title}" moved to ${newStatus}`);
+      loadProject(); // progress bar changed
+      list.reload();
+    } catch (err) {
+      setBoardTasks(previous); // card jumps back
+      toast.error(getErrorMessage(err)); // e.g. "A task must have an assignee before it can be completed"
+    }
+  }
+
+  // ---- project actions ----
   async function handleUpdateProject(data) {
     setProject(await projectsApi.update(projectId, data));
     setModal(null);
-    flash("Project updated");
+    toast.success("Project updated");
   }
 
   async function handleDeleteProject() {
-    if (!window.confirm(`Delete "${project.name}" and ALL its tasks? This cannot be undone.`)) return;
+    const ok = await confirm({
+      title: `Delete "${project.name}"?`,
+      message: "The project and ALL its tasks will be deleted. This cannot be undone.",
+      confirmText: "Delete project",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await projectsApi.remove(projectId);
+      toast.success("Project deleted");
       navigate("/projects");
     } catch (err) {
-      setError(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
     }
   }
 
   async function handleCreateTask(data) {
     await tasksApi.create(projectId, data);
     setModal(null);
-    flash("Task created - the people involved will get an email");
-    tasks.reload();
-    loadProject(); // task count changed
+    toast.success("Task created - the people involved will get an email");
+    refreshAll();
   }
 
-  if (loading && !project) return <Loader />;
+  if (loading) return <Skeleton rows={4} height={90} />;
   if (error && !project) return <ErrorMessage message={error} onRetry={loadProject} />;
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h1>{project.name}</h1>
-          <p className="muted">
-            Owner: {project.owner.name} · Created {formatDate(project.created_at)}
-          </p>
+      <div className="page-header project-header">
+        <div className="project-title">
+          <span className="project-icon large">{project.name[0]?.toUpperCase()}</span>
+          <div>
+            <h1>{project.name}</h1>
+            <p className="muted">
+              {project.description || "No description"} · Owner {project.owner.name} · Created {formatDate(project.created_at)}
+            </p>
+          </div>
         </div>
         <div className="actions">
-          <button className="btn btn-primary" onClick={() => setModal("new-task")}>
-            + New task
-          </button>
           {project.is_owner && (
             <>
               <button className="btn" onClick={() => setModal("edit-project")}>
-                Edit
+                <Icon name="edit" /> Edit
               </button>
               <button className="btn btn-danger" onClick={handleDeleteProject}>
-                Delete
+                <Icon name="trash" /> Delete
               </button>
             </>
           )}
+          <button className="btn btn-primary" onClick={() => setModal("new-task")}>
+            <Icon name="plus" /> New task
+          </button>
         </div>
       </div>
 
-      <SuccessMessage message={notice} />
-      <ErrorMessage message={error} />
+      <div className="project-progress card">
+        <div>
+          <span className="muted small">Progress</span>
+          <strong>
+            {project.completed_task_count} of {project.task_count} tasks completed
+          </strong>
+        </div>
+        <ProgressBar value={project.completed_task_count} total={project.task_count} />
+      </div>
 
-      {project.description && <p className="card description">{project.description}</p>}
-
-      <div className="two-columns">
+      <div className="project-layout">
         {/* ---------------- Tasks ---------------- */}
-        <section className="card">
-          <h2>Tasks ({project.task_count})</h2>
-          <TaskFilters filters={tasks.filters} onChange={tasks.setFilter} />
-          {tasks.loading && <Loader />}
-          <ErrorMessage message={tasks.error} onRetry={tasks.reload} />
-          {!tasks.loading && !tasks.error && tasks.result?.items.length === 0 && (
-            <EmptyState
-              title={tasks.hasActiveFilters ? "No tasks match these filters" : "No tasks yet"}
-              action={!tasks.hasActiveFilters && (
-                <button className="btn btn-primary" onClick={() => setModal("new-task")}>
-                  + Create the first task
-                </button>
-              )}
-            />
-          )}
-          {!tasks.loading && !tasks.error && tasks.result?.items.length > 0 && (
-            <>
-              <TaskTable tasks={tasks.result.items} showProject={false} />
-              <Pagination
-                page={tasks.result.page}
-                totalPages={tasks.result.total_pages}
-                total={tasks.result.total}
-                onChange={tasks.setPage}
+        <section className="project-tasks">
+          <div className="toolbar">
+            <div className="view-toggle" role="tablist" aria-label="View">
+              <button role="tab" aria-selected={view === "board"} className={view === "board" ? "active" : ""}
+                onClick={() => setSearchParams({ view: "board" })}>
+                <Icon name="board" /> Board
+              </button>
+              <button role="tab" aria-selected={view === "list"} className={view === "list" ? "active" : ""}
+                onClick={() => setSearchParams({ view: "list" })}>
+                <Icon name="list" /> List
+              </button>
+            </div>
+            {view === "board" && (
+              <TaskFilters
+                filters={boardFilters}
+                onChange={(field, value) => setBoardFilters((f) => ({ ...f, [field]: value }))}
+                hideStatus
+                hideSort
               />
-            </>
+            )}
+          </div>
+
+          {view === "board" ? (
+            boardLoading ? (
+              <Skeleton rows={2} height={120} />
+            ) : boardTasks.length === 0 && !boardFilters.search && !boardFilters.priority ? (
+              <div className="card">
+                <EmptyState icon="board" title="No tasks yet" text="Create the first task for this project."
+                  action={<button className="btn btn-primary" onClick={() => setModal("new-task")}><Icon name="plus" /> Create the first task</button>} />
+              </div>
+            ) : (
+              <>
+                <p className="hint board-hint">
+                  <Icon name="grip" /> Drag cards between columns to change their status. Locked cards can only be moved by their creator or assignee.
+                </p>
+                <KanbanBoard tasks={boardTasks} onMove={handleMove} />
+              </>
+            )
+          ) : (
+            <div className="card">
+              <TaskFilters filters={list.filters} onChange={list.setFilter} />
+              {list.loading && <Skeleton rows={4} height={48} />}
+              <ErrorMessage message={list.error} onRetry={list.reload} />
+              {!list.loading && !list.error && list.result?.items.length === 0 && (
+                <EmptyState icon="tasks" title={list.hasActiveFilters ? "No tasks match these filters" : "No tasks yet"} />
+              )}
+              {!list.loading && !list.error && list.result?.items.length > 0 && (
+                <>
+                  <TaskTable tasks={list.result.items} showProject={false} />
+                  <Pagination page={list.result.page} totalPages={list.result.total_pages} total={list.result.total} onChange={list.setPage} />
+                </>
+              )}
+            </div>
           )}
         </section>
 
         {/* ---------------- Members ---------------- */}
-        <MembersPanel
-          project={project}
-          members={members}
-          onChanged={(message) => {
-            flash(message);
-            loadProject();
-            tasks.reload(); // removing a member unassigns their tasks
-          }}
-        />
+        <MembersPanel project={project} members={members} onChanged={refreshAll} />
       </div>
 
       {modal === "edit-project" && (
@@ -171,6 +256,7 @@ export default function ProjectDetailsPage() {
 
 /* Members list. Only the owner sees the "add" form and "remove" buttons. */
 function MembersPanel({ project, members, onChanged }) {
+  const { toast, confirm } = useFeedback();
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -180,9 +266,10 @@ function MembersPanel({ project, members, onChanged }) {
     setBusy(true);
     setError("");
     try {
-      await membersApi.add(project.id, email.trim());
+      const member = await membersApi.add(project.id, email.trim());
       setEmail("");
-      onChanged("Member added");
+      toast.success(`${member.name} added to the project`);
+      onChanged();
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -191,53 +278,67 @@ function MembersPanel({ project, members, onChanged }) {
   }
 
   async function handleRemove(member) {
-    if (!window.confirm(`Remove ${member.name} from this project? Their tasks here will become unassigned.`)) return;
-    setError("");
+    const ok = await confirm({
+      title: `Remove ${member.name}?`,
+      message: "They will lose access to this project, and their tasks here will become unassigned.",
+      confirmText: "Remove member",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await membersApi.remove(project.id, member.user_id);
-      onChanged("Member removed");
+      toast.success(`${member.name} removed`);
+      onChanged();
     } catch (err) {
-      setError(getErrorMessage(err));
+      toast.error(getErrorMessage(err));
     }
   }
 
   return (
-    <section className="card members">
-      <h2>Members ({members.length})</h2>
-      <ErrorMessage message={error} />
+    <aside className="card members">
+      <div className="card-head">
+        <h2>
+          <Icon name="users" /> Members ({members.length})
+        </h2>
+      </div>
       <ul className="member-list">
         {members.map((member) => (
           <li key={member.user_id}>
-            <div>
-              <strong>{member.name}</strong>
-              {member.is_owner && <span className="badge badge-owner">Owner</span>}
-              <div className="muted small">{member.email}</div>
+            <Avatar name={member.name} size={34} />
+            <div className="member-info">
+              <strong>
+                {member.name}
+                {member.is_owner && <span className="badge badge-owner">Owner</span>}
+              </strong>
+              <span className="muted small">{member.email}</span>
             </div>
             {project.is_owner && !member.is_owner && (
-              <button className="btn btn-small btn-danger" onClick={() => handleRemove(member)}>
-                Remove
+              <button className="icon-btn danger" onClick={() => handleRemove(member)} title={`Remove ${member.name}`} aria-label={`Remove ${member.name}`}>
+                <Icon name="trash" />
               </button>
             )}
           </li>
         ))}
       </ul>
 
-      {project.is_owner && (
+      {project.is_owner ? (
         <form className="add-member" onSubmit={handleAdd}>
-          <input
-            type="email"
-            placeholder="teammate@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            aria-label="Member email"
-          />
-          <button className="btn btn-primary" disabled={busy}>
-            {busy ? "Adding..." : "Add"}
-          </button>
+          <label className="small strong" htmlFor="member-email">
+            Invite a teammate
+          </label>
+          <div className="add-member-row">
+            <input id="member-email" type="email" placeholder="teammate@example.com" value={email}
+              onChange={(e) => setEmail(e.target.value)} required aria-label="Member email" />
+            <button className="btn btn-primary" disabled={busy}>
+              {busy ? "Adding..." : "Add"}
+            </button>
+          </div>
+          {error && <span className="field-error">{error}</span>}
+          <span className="hint">The person must already have an account.</span>
         </form>
+      ) : (
+        <p className="hint">Only the project owner can add or remove members.</p>
       )}
-      {project.is_owner && <p className="hint">The person must already have an account.</p>}
-    </section>
+    </aside>
   );
 }

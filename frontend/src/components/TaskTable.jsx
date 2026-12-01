@@ -4,6 +4,8 @@
  */
 import { Link } from "react-router-dom";
 import { formatDate } from "../utils/helpers";
+import Avatar from "./Avatar";
+import Icon from "./Icon";
 import { PriorityBadge, StatusBadge } from "./ui";
 
 export default function TaskTable({ tasks, showProject = true }) {
@@ -23,7 +25,8 @@ export default function TaskTable({ tasks, showProject = true }) {
             <Link to={`/tasks/${task.id}`}>{task.title}</Link>
           </span>
           {showProject && (
-            <span role="cell" className="muted">
+            <span role="cell" className="task-project">
+              <Icon name="folder" />
               <Link to={`/projects/${task.project_id}`}>{task.project_name}</Link>
             </span>
           )}
@@ -33,10 +36,25 @@ export default function TaskTable({ tasks, showProject = true }) {
           <span role="cell">
             <PriorityBadge priority={task.priority} />
           </span>
-          <span role="cell">{task.assignee?.name || <span className="muted">Unassigned</span>}</span>
-          <span role="cell" className={task.is_overdue ? "overdue" : ""}>
-            {formatDate(task.due_date)}
-            {task.is_overdue && " (overdue)"}
+          <span role="cell" className="task-assignee">
+            {task.assignee ? (
+              <>
+                <Avatar name={task.assignee.name} size={24} />
+                <span>{task.assignee.name}</span>
+              </>
+            ) : (
+              <span className="muted">Unassigned</span>
+            )}
+          </span>
+          <span role="cell" className={`task-due ${task.is_overdue ? "overdue" : ""}`}>
+            {task.due_date ? (
+              <>
+                <Icon name="calendar" />
+                {formatDate(task.due_date)}
+              </>
+            ) : (
+              <span className="muted">—</span>
+            )}
           </span>
         </div>
       ))}
