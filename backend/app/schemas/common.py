@@ -23,6 +23,19 @@ class ApiResponse(BaseModel, Generic[T]):
     data: T | None = None
 
 
+class PaginatedData(BaseModel, Generic[T]):
+    """Used inside `data` for every list endpoint:
+
+    {"items": [...], "total": 42, "page": 2, "limit": 10, "total_pages": 5}
+    """
+
+    items: list[T]
+    total: int        # how many records match in total (all pages)
+    page: int         # current page number (starts at 1)
+    limit: int        # records per page
+    total_pages: int
+
+
 class ErrorResponse(BaseModel):
     success: bool = False
     message: str
