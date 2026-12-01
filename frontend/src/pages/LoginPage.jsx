@@ -1,5 +1,7 @@
 import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import AuthShell from "../components/AuthShell";
+import Icon from "../components/Icon";
 import { ErrorMessage } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
 import { getErrorMessage } from "../utils/helpers";
@@ -10,6 +12,7 @@ export default function LoginPage() {
   const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -31,28 +34,53 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="auth-page">
+    <AuthShell>
       <form className="auth-card form" onSubmit={handleSubmit}>
-        <h1>
-          ARTH <span>PM</span>
-        </h1>
-        <p className="muted">Log in to manage your projects and tasks</p>
+        <div>
+          <h1>Welcome back</h1>
+          <p className="muted">Log in to manage your projects and tasks.</p>
+        </div>
         <ErrorMessage message={error} />
         <label>
           Email
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required autoFocus />
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+            autoComplete="email"
+            required
+            autoFocus
+          />
         </label>
         <label>
           Password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" required />
+          <div className="input-with-button">
+            <input
+              type={showPassword ? "text" : "password"}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Your password"
+              autoComplete="current-password"
+              required
+            />
+            <button type="button" className="input-button" onClick={() => setShowPassword(!showPassword)}>
+              {showPassword ? "Hide" : "Show"}
+            </button>
+          </div>
         </label>
-        <button className="btn btn-primary btn-block" disabled={loading}>
+        <button className="btn btn-primary btn-block btn-large" disabled={loading}>
+          {loading ? <span className="spinner spinner-light" /> : <Icon name="arrowRight" />}
           {loading ? "Logging in..." : "Log in"}
         </button>
         <p className="muted small center">
           No account? <Link to="/register">Create one</Link>
         </p>
+        <div className="demo-hint">
+          <strong>Demo accounts</strong> (after <code>python -m app.seed</code>): alice@demo.com · bob@demo.com ·
+          carol@demo.com — password <code>Password123</code>
+        </div>
       </form>
-    </div>
+    </AuthShell>
   );
 }

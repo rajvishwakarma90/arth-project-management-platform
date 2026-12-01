@@ -7,7 +7,7 @@ import { useSearchParams } from "react-router-dom";
 import { projectsApi, tasksApi } from "../api/endpoints";
 import TaskFilters from "../components/TaskFilters";
 import TaskTable from "../components/TaskTable";
-import { EmptyState, ErrorMessage, Loader, Pagination } from "../components/ui";
+import { EmptyState, ErrorMessage, Pagination, Skeleton } from "../components/ui";
 import useTaskList from "../hooks/useTaskList";
 
 export default function TasksPage() {
@@ -31,44 +31,51 @@ export default function TasksPage() {
   return (
     <>
       <div className="page-header">
-        <h1>Tasks</h1>
+        <div>
+          <h1>Tasks</h1>
+          <p className="muted">Every task across your projects. Search, filter and sort.</p>
+        </div>
       </div>
 
-      <TaskFilters filters={list.filters} onChange={list.setFilter}>
-        <select value={list.filters.project_id} onChange={(e) => list.setFilter("project_id", e.target.value)} aria-label="Project">
-          <option value="">All projects</option>
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={list.filters.assigned_to_me}
-            onChange={(e) => list.setFilter("assigned_to_me", e.target.checked)}
+      <div className="card">
+        <TaskFilters filters={list.filters} onChange={list.setFilter}>
+          <select value={list.filters.project_id} onChange={(e) => list.setFilter("project_id", e.target.value)} aria-label="Project">
+            <option value="">All projects</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <label className="toggle">
+            <input
+              type="checkbox"
+              checked={list.filters.assigned_to_me}
+              onChange={(e) => list.setFilter("assigned_to_me", e.target.checked)}
+            />
+            <span className="toggle-track" />
+            Only my tasks
+          </label>
+        </TaskFilters>
+
+        {loading && <Skeleton rows={5} height={48} />}
+        <ErrorMessage message={error} onRetry={list.reload} />
+
+        {!loading && !error && result?.items.length === 0 && (
+          <EmptyState
+            icon="tasks"
+            title={list.hasActiveFilters ? "No tasks match these filters" : "No tasks yet"}
+            text={list.hasActiveFilters ? "Try clearing some filters." : "Open a project to create its first task."}
           />
-          Only my tasks
-        </label>
-      </TaskFilters>
+        )}
 
-      {loading && <Loader />}
-      <ErrorMessage message={error} onRetry={list.reload} />
-
-      {!loading && !error && result?.items.length === 0 && (
-        <EmptyState
-          title={list.hasActiveFilters ? "No tasks match these filters" : "No tasks yet"}
-          text={list.hasActiveFilters ? "Try clearing some filters." : "Open a project to create its first task."}
-        />
-      )}
-
-      {!loading && !error && result?.items.length > 0 && (
-        <>
-          <TaskTable tasks={result.items} />
-          <Pagination page={result.page} totalPages={result.total_pages} total={result.total} onChange={list.setPage} />
-        </>
-      )}
+        {!loading && !error && result?.items.length > 0 && (
+          <>
+            <TaskTable tasks={result.items} />
+            <Pagination page={result.page} totalPages={result.total_pages} total={result.total} onChange={list.setPage} />
+          </>
+        )}
+      </div>
     </>
   );
 }
