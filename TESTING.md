@@ -90,16 +90,33 @@ Users: **owner** (created the project), **member**, **assignee** (member the tas
 | C-15 | Member deletes project | member → DELETE | 403 | ✅ |
 | C-16 | Owner deletes project | DELETE → GET again | 200, then 404; its tasks are deleted too | ✅ |
 
+### D. Project members (API tests: `test_members.py`)
+
+| ID | Scenario | Steps | Expected | Status |
+|----|----------|-------|----------|--------|
+| D-01 | Owner adds a member by email | POST /members `{"email":"TEAMMATE@test.com"}` | 201; the new member can now view the project | ✅ |
+| D-02 | Add the same member twice | POST the same email again | 409 | ✅ |
+| D-03 | Add an unregistered email | `{"email":"nobody@test.com"}` | 404 | ✅ |
+| D-04 | Member tries to add someone | member → POST /members | 403 | ✅ |
+| D-05 | Add member to a missing project | POST /api/projects/9999/members | 404 | ✅ |
+| D-06 | Member lists members | member → GET /members | 200, 2 members, owner first | ✅ |
+| D-07 | Outsider lists members | outsider → GET /members | 403 | ✅ |
+| D-08 | Owner removes a member | DELETE /members/{id} | 200; removed user then gets 403 on the project | ✅ |
+| D-09 | Remove the owner | DELETE /members/{owner_id} | 422 | ✅ |
+| D-10 | Remove a non-member | DELETE /members/{outsider_id} | 404 | ✅ |
+| D-11 | Member tries to remove someone | member → DELETE | 403 | ✅ |
+| D-12 | Removed member's tasks | member has an assigned task → removed | task stays, assignee_id = null | ✅ |
+
 ---
 
 ## Latest run
 
 pytest:
 ```
-43 passed
+55 passed
 ```
 
 Postman CLI (against the running server):
 ```
-requests 21 executed, 0 failed · assertions 26 executed, 0 failed
+requests 31 executed, 0 failed · assertions 38 executed, 0 failed
 ```

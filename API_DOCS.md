@@ -176,7 +176,40 @@ Errors: `401` · `403` "Only the project owner can delete this project" · `404`
 
 ---
 
-## 4. Health
+## 4. Project Members
+
+| Method | URL | Who is allowed (PBAC) |
+|--------|-----|------------------------|
+| GET | `/api/projects/{id}/members` | project **members** |
+| POST | `/api/projects/{id}/members` | project **owner** |
+| DELETE | `/api/projects/{id}/members/{user_id}` | project **owner** |
+
+**Member object**
+```json
+{ "user_id": 2, "name": "Priya", "email": "priya@example.com", "is_owner": false, "joined_at": "2026-12-01T10:05:00Z" }
+```
+
+### GET `/api/projects/{id}/members`
+Returns all members, oldest first (so the owner is listed first). Not paginated, because a project has a small team.
+Response `200` → list of Member objects.
+Errors: `401` · `403` "Only project members can view this project" · `404` project not found.
+
+### POST `/api/projects/{id}/members`
+Adds an **already registered** user by email.
+```json
+{ "email": "priya@example.com" }
+```
+Response `201` → Member object.
+Errors: `401` · `403` "Only the project owner can add or remove members" · `404` project not found / "No registered user found with this email" · `409` "This user is already a member of the project" · `422` invalid email.
+
+### DELETE `/api/projects/{id}/members/{user_id}`
+Removes a member. Tasks assigned to that user **in this project** become unassigned (they are not deleted).
+Response `200` `{ "success": true, "message": "Member removed", "data": null }`
+Errors: `401` · `403` not the owner · `404` project not found / "This user is not a member of the project" · `422` "The project owner cannot be removed from the project".
+
+---
+
+## 5. Health
 
 ### GET `/health`
 **Auth:** none. Response `{ "status": "ok", "environment": "development" }`
