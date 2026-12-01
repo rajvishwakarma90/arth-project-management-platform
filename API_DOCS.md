@@ -209,7 +209,74 @@ Errors: `401` · `403` not the owner · `404` project not found / "This user is 
 
 ---
 
-## 5. Health
+## 5. Notifications (task emails)
+
+Every task event sends an email to the people involved and saves a record in the `notifications` table.
+
+| Event | Who gets the email |
+|-------|--------------------|
+| `task_created` | assignee + project owner |
+| `task_assigned` | the new assignee |
+| `task_updated` | creator + assignee + project owner |
+| `task_status_changed` | creator + assignee + project owner |
+| `task_completed` | creator + assignee + project owner |
+| `task_deleted` | creator + assignee |
+
+The person who performed the action is never emailed about it, and nobody gets the same email twice.
+
+**How sending works:** the API saves `pending` notifications and responds right away. A FastAPI background task then sends the emails over SMTP and marks each one `sent`, `failed` (the error is stored) or `skipped` (when `EMAIL_ENABLED=false`). A mail-server problem never breaks the API.
+
+Example email:
+```
+Subject: [ARTH PM] Task status changed: Build login page
+
+Hi Owner,
+
+Priya changed the status of a task in project "Website".
+
+Task:      Build login page
+Status:    In Progress
+Priority:  High
+Assignee:  Priya
+Due date:  2026-12-10
+
+What changed:
+  - status: Todo -> In Progress
+
+- ARTH Project Management Platform
+```
+
+### GET `/api/notifications`
+The logged-in user's notifications, newest first. **Auth:** required. Query: `page`, `limit`.
+Users only ever see their own notifications.
+
+Response `200`
+```json
+{
+  "success": true,
+  "message": "Notifications fetched",
+  "data": {
+    "items": [
+      {
+        "id": 12,
+        "task_id": 5,
+        "event_type": "task_assigned",
+        "subject": "[ARTH PM] Task assigned to you: Build login page",
+        "body": "Hi Priya, ...",
+        "status": "sent",
+        "created_at": "2026-12-01T11:00:00Z",
+        "sent_at": "2026-12-01T11:00:01Z"
+      }
+    ],
+    "total": 1, "page": 1, "limit": 10, "total_pages": 1
+  }
+}
+```
+Errors: `401`.
+
+---
+
+## 6. Health
 
 ### GET `/health`
 **Auth:** none. Response `{ "status": "ok", "environment": "development" }`

@@ -357,6 +357,34 @@
       ]
     },
     {
+      "name": "6. Notifications",
+      "item": [
+        {
+          "name": "My notifications",
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('200 OK', () => pm.response.to.have.status(200));",
+            "pm.test('paginated', () => pm.expect(pm.response.json().data).to.have.keys('items','total','page','limit','total_pages'));"
+          ] } }],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications?page=1&limit=10",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "notifications"],
+              "query": [{ "key": "page", "value": "1" }, { "key": "limit", "value": "10" }]
+            }
+          }
+        },
+        {
+          "name": "Notifications - no token (401)",
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));"
+          ] } }],
+          "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/api/notifications" }
+        }
+      ]
+    },
+    {
       "name": "9. Cleanup",
       "item": [
         {

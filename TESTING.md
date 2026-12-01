@@ -107,16 +107,35 @@ Users: **owner** (created the project), **member**, **assignee** (member the tas
 | D-11 | Member tries to remove someone | member → DELETE | 403 | ✅ |
 | D-12 | Removed member's tasks | member has an assigned task → removed | task stays, assignee_id = null | ✅ |
 
+### E. Email notifications (unit + API tests: `test_notifications.py`)
+
+The SMTP sender is replaced by a fake recorder (pytest `monkeypatch`), so tests never send real emails.
+
+| ID | Scenario | Expected | Status |
+|----|----------|----------|--------|
+| E-01 | `task_assigned` event | Only the assignee is notified | ✅ |
+| E-02 | Assignee changes status | Creator + owner notified, not the assignee (the actor) | ✅ |
+| E-03 | Owner is also the creator | Owner gets only one email | ✅ |
+| E-04 | Task has no assignee | No crash; owner notified | ✅ |
+| E-05 | Email content | Subject has the task title; body has the actor, details and "Todo -> In Progress" | ✅ |
+| E-06 | Delivery succeeds | Email handed to SMTP; status `sent`, `sent_at` set | ✅ |
+| E-07 | SMTP server down | No exception; status `failed`, error saved | ✅ |
+| E-08 | Emails disabled | Status `skipped` | ✅ |
+| E-09 | GET /api/notifications | Users only see their own notifications | ✅ |
+| E-10 | GET /api/notifications without a token | 401 | ✅ |
+
+> End-to-end email delivery (real SMTP → Mailpit inbox) is checked in the Docker setup at `http://localhost:8025`.
+
 ---
 
 ## Latest run
 
 pytest:
 ```
-55 passed
+65 passed
 ```
 
 Postman CLI (against the running server):
 ```
-requests 31 executed, 0 failed · assertions 38 executed, 0 failed
+requests 33 executed, 0 failed · assertions 41 executed, 0 failed
 ```
