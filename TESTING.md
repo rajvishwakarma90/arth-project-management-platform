@@ -107,6 +107,55 @@ Users: **owner** (created the project), **member**, **assignee** (member the tas
 | D-11 | Member tries to remove someone | member → DELETE | 403 | ✅ |
 | D-12 | Removed member's tasks | member has an assigned task → removed | task stays, assignee_id = null | ✅ |
 
+### F. Tasks (API tests: `test_tasks.py`)
+
+Users: **owner**, **member** (creates tasks), **assignee**, **outsider**.
+
+| ID | Scenario | Expected | Status |
+|----|----------|----------|--------|
+| F-01 | Member creates a task with only a title | 201, status Todo, priority Medium, no assignee | ✅ |
+| F-02 | Outsider creates a task | 403 | ✅ |
+| F-03 | Assignee is not a project member | 422 "Assignee must be a member of this project" | ✅ |
+| F-04 | Due date in the past | 422 | ✅ |
+| F-05 | Missing title / invalid priority "Urgent" | 422 | ✅ |
+| F-06 | Create in a missing project | 404 | ✅ |
+| F-07 | Create task → emails | assignee + owner notified, creator not | ✅ |
+| F-08 | Assignee views task | 200, permissions = update ✔ delete ✘ complete ✔ | ✅ |
+| F-09 | Outsider views task | 403 | ✅ |
+| F-10 | View a missing task | 404 | ✅ |
+| F-11 | Creator updates title | 200, other fields unchanged | ✅ |
+| F-12 | Assignee updates priority | 200 | ✅ |
+| F-13 | Project owner (not creator/assignee) updates | 403 | ✅ |
+| F-14 | `"assignee_id": null` | 200, task unassigned | ✅ |
+| F-15 | `"title": null` | 422 | ✅ |
+| F-16 | Reassign the task | new assignee gets a `task_assigned` email | ✅ |
+| F-17 | Assignee → In Progress | 200; creator + owner get a `task_status_changed` email with "Todo -> In Progress" | ✅ |
+| F-18 | Complete a task with an assignee + title + description | 200; `task_completed` email | ✅ |
+| F-19 | Complete a task without an assignee | 422 | ✅ |
+| F-20 | Complete a task without a description | 422 | ✅ |
+| F-21 | Add a description and complete in the same PUT | 200 (rule checked on the new data) | ✅ |
+| F-22 | Outsider changes status | 403 | ✅ |
+| F-23 | Invalid status "Done" | 422 | ✅ |
+| F-24 | Owner deletes a Todo task | 200, then 404; creator + assignee get a `task_deleted` email | ✅ |
+| F-25 | Owner deletes an In Progress task | 403 "Only tasks with status 'Todo' can be deleted" | ✅ |
+| F-26 | Creator (not owner) deletes | 403 | ✅ |
+| F-27 | Search "HOMEPAGE" | 2 results (case-insensitive) | ✅ |
+| F-28 | Filter priority=High & status=Todo | 2 results, all High | ✅ |
+| F-29 | assigned_to_me=true | only my tasks | ✅ |
+| F-30 | page=2&limit=3 (4 tasks) | total 4, total_pages 2, 1 item | ✅ |
+| F-31 | sort_by=title&order=asc | titles sorted A→Z | ✅ |
+| F-32 | Outsider lists tasks | total 0 (never sees other projects) | ✅ |
+| F-33 | GET /projects/{id}/tasks as member / outsider | 200 (4 tasks) / 403 | ✅ |
+| F-34 | status=Done, sort_by=password, limit=1000 | 422 each | ✅ |
+
+### G. Dashboard (API tests: `test_dashboard.py`)
+
+| ID | Scenario | Expected | Status |
+|----|----------|----------|--------|
+| G-01 | Without a token | 401 | ✅ |
+| G-02 | New user | all counts 0, completion_rate 0.0 | ✅ |
+| G-03 | 3 projects (one with a pending task), 3 tasks, plus another user's project | total_projects 3, active 1, tasks 3, completed 2, pending 1, overdue 1, rate 66.7; the other user's project isn't counted | ✅ |
+
 ### E. Email notifications (unit + API tests: `test_notifications.py`)
 
 The SMTP sender is replaced by a fake recorder (pytest `monkeypatch`), so tests never send real emails.
@@ -132,10 +181,10 @@ The SMTP sender is replaced by a fake recorder (pytest `monkeypatch`), so tests 
 
 pytest:
 ```
-65 passed
+102 passed in ~6s
 ```
 
 Postman CLI (against the running server):
 ```
-requests 33 executed, 0 failed · assertions 41 executed, 0 failed
+requests 48 executed, 0 failed · assertions 63 executed, 0 failed
 ```

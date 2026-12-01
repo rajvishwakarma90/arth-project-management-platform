@@ -209,7 +209,147 @@ Errors: `401` · `403` not the owner · `404` project not found / "This user is 
 
 ---
 
-## 5. Notifications (task emails)
+## 5. Tasks
+
+| Method | URL | Who is allowed (PBAC) |
+|--------|-----|------------------------|
+| POST | `/api/projects/{id}/tasks` | project **members** |
+| GET | `/api/projects/{id}/tasks` | project **members** |
+| GET | `/api/tasks` | any logged-in user (only tasks from their projects) |
+| GET | `/api/tasks/{id}` | project **members** |
+| PUT | `/api/tasks/{id}` | task **creator** or **assignee** |
+| PATCH | `/api/tasks/{id}/status` | task **creator** or **assignee** |
+| DELETE | `/api/tasks/{id}` | project **owner**, and only while status is **Todo** |
+
+Moving a task to **Completed** (through PUT or PATCH) also requires: the task has an **assignee**, plus a non-empty **title** and **description**. Otherwise you get `422`.
+
+**Allowed values:** status = `Todo` · `In Progress` · `Completed`, and priority = `Low` · `Medium` · `High`.
+
+**Task object**
+```json
+{
+  "id": 5,
+  "project_id": 1,
+  "project_name": "Website Redesign",
+  "title": "Build login page",
+  "description": "Email + password form",
+  "status": "In Progress",
+  "priority": "High",
+  "due_date": "2026-12-10",
+  "is_overdue": false,
+  "creator": { "id": 2, "name": "Priya", "email": "priya@example.com" },
+  "assignee": { "id": 3, "name": "Amit", "email": "amit@example.com" },
+  "permissions": { "can_update": true, "can_delete": false, "can_complete": true },
+  "created_at": "2026-12-01T10:00:00Z",
+  "updated_at": "2026-12-01T11:00:00Z"
+}
+```
+`permissions` is computed by the PBAC engine **for the user making the request**. The frontend uses it to show or hide buttons, but the backend still checks on every request.
+
+### POST `/api/projects/{id}/tasks`
+```json
+{
+  "title": "Build login page",
+  "description": "Email + password form",
+  "assignee_id": 3,
+  "priority": "High",
+  "due_date": "2026-12-10"
+}
+```
+Only `title` is required. New tasks always start as `Todo`. Defaults: priority `Medium`, no assignee, no due date.
+Response `201` → Task object. Emails go to: assignee + project owner.
+Errors: `401` · `403` "Only project members can create tasks in this project" · `404` project · `422` validation / "Assignee must be a member of this project" / "Due date cannot be in the past".
+
+### GET `/api/tasks` (search, filter, sort, paginate)
+
+| Query param | Example | Description |
+|-------------|---------|-------------|
+| `search` | `login` | case-insensitive match in title **or** description |
+| `status` | `In Progress` | `Todo` / `In Progress` / `Completed` |
+| `priority` | `High` | `Low` / `Medium` / `High` |
+| `project_id` | `1` | only one project (403 if you're not a member) |
+| `assignee_id` | `3` | tasks assigned to that user |
+| `assigned_to_me` | `true` | only tasks assigned to me |
+| `sort_by` | `due_date` | `created_at` (default), `updated_at`, `due_date`, `priority`, `title`, `status` |
+| `order` | `asc` | `asc` / `desc` (default) |
+| `page`, `limit` | `1`, `10` | pagination (limit max 100) |
+
+Example: `GET /api/tasks?search=login&status=Todo&priority=High&page=1&limit=10`
+Response `200` → paginated Task objects. Errors: `401`, `403`, `422` (invalid filter value).
+
+### GET `/api/projects/{id}/tasks`
+Same filters as above (except `project_id` and `assigned_to_me`), limited to one project.
+Errors: `401` · `403` not a member · `404` project.
+
+### GET `/api/tasks/{id}`
+Response `200` → Task object. Errors: `401` · `403` "Only project members can view this task" · `404` "Task not found".
+
+### PUT `/api/tasks/{id}`
+Send only the fields you want to change:
+```json
+{ "title": "Build login page v2", "priority": "Low", "assignee_id": null, "due_date": null }
+```
+- `"assignee_id": null` **unassigns** the task, and `"due_date": null` removes the due date (leaving the field out keeps it unchanged)
+- `status` can be changed here too (the completion rule applies)
+
+Response `200` → Task object.
+Emails: the new assignee gets "assigned", and the creator, assignee and owner get "updated" / "status changed" / "completed" with the list of changes.
+Errors: `401` · `403` "Only the task creator or the assignee can update this task" · `404` · `422`.
+
+### PATCH `/api/tasks/{id}/status`
+```json
+{ "status": "Completed" }
+```
+Response `200` → Task object.
+Errors: `401` · `403` · `404` · `422` "A task must have an assignee before it can be completed" / "Task cannot be completed. Missing required information: description".
+
+### DELETE `/api/tasks/{id}`
+Response `200` `{ "success": true, "message": "Task deleted", "data": null }`. Emails go to: creator + assignee.
+Errors: `401` · `403` "Only the project owner can delete tasks" / "Only tasks with status 'Todo' can be deleted" · `404`.
+
+---
+
+## 6. Dashboard
+
+### GET `/api/dashboard/stats`
+Numbers for the logged-in user's projects (projects where they're a member, including ones they own).
+
+Response `200`
+```json
+{
+  "success": true,
+  "message": "Dashboard stats fetched",
+  "data": {
+    "total_projects": 3,
+    "active_projects": 1,
+    "total_tasks": 3,
+    "completed_tasks": 2,
+    "pending_tasks": 1,
+    "owned_projects": 3,
+    "my_open_tasks": 1,
+    "overdue_tasks": 1,
+    "completion_rate": 66.7,
+    "tasks_by_status": { "todo": 1, "in_progress": 0, "completed": 2 },
+    "tasks_by_priority": { "low": 0, "medium": 3, "high": 0 }
+  }
+}
+```
+
+| Field | Definition |
+|-------|------------|
+| `total_projects` | projects I'm a member of |
+| `active_projects` | of those, projects with at least one task that isn't Completed |
+| `total_tasks` | tasks in my projects |
+| `completed_tasks` | status = Completed |
+| `pending_tasks` | status = Todo or In Progress |
+| `my_open_tasks` | pending tasks assigned to me |
+| `overdue_tasks` | pending tasks with a due date before today |
+
+Errors: `401`.
+
+---
+
+## 7. Notifications (task emails)
 
 Every task event sends an email to the people involved and saves a record in the `notifications` table.
 
@@ -276,7 +416,7 @@ Errors: `401`.
 
 ---
 
-## 6. Health
+## 8. Health
 
 ### GET `/health`
 **Auth:** none. Response `{ "status": "ok", "environment": "development" }`
