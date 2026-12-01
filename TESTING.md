@@ -197,18 +197,19 @@ Run: `cd frontend && npm run test:e2e`
 | I-05 | Owner adds a member by email → "Members (2)" | ✅ |
 | I-06 | Adding an unregistered email shows the API message | ✅ |
 | I-07 | Create a task assigned to the teammate | ✅ |
-| I-08 | Completing a task without a description shows the 422 rule message | ✅ |
-| I-09 | Change status to In Progress via the dropdown | ✅ |
-| I-10 | Delete button hidden for an In Progress task (PBAC permissions) | ✅ |
-| I-11 | Edit the task to add a description, then complete it | ✅ |
-| I-12 | Tasks page: search + status filter; empty state when nothing matches | ✅ |
-| I-13 | Dashboard shows 100% completion | ✅ |
-| I-14 | Notifications page loads | ✅ |
-| I-15 | Unknown URL shows the "Page not found" page | ✅ |
-| I-16 | Logout → /login, and protected pages redirect again | ✅ |
-| I-17 | Login through the form → dashboard | ✅ |
+| I-08 | **Kanban drag & drop**: drag the card from Todo to In Progress → saved, toast shown | ✅ |
+| I-09 | **Kanban**: drop on Completed without a description → 422 message, card jumps back to In Progress | ✅ |
+| I-10 | Task details: completing without a description shows the 422 rule message | ✅ |
+| I-11 | Delete button hidden for an In Progress task (PBAC permissions) | ✅ |
+| I-12 | Edit the task to add a description, then complete it | ✅ |
+| I-13 | Tasks page: search + status filter; empty state when nothing matches | ✅ |
+| I-14 | Dashboard shows 100% completion | ✅ |
+| I-15 | Notifications page loads | ✅ |
+| I-16 | Unknown URL shows the "Page not found" page | ✅ |
+| I-17 | Logout (with confirm dialog) → /login, and protected pages redirect again | ✅ |
+| I-18 | Login through the form → dashboard | ✅ |
 
-Result: **17 passed, 0 failed, 0 JavaScript errors**
+Result: **18 passed, 0 failed, 0 JavaScript errors**
 
 ### J. Continuous integration
 

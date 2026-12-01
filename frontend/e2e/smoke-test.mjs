@@ -117,6 +117,28 @@ async function click(selector, text) {
   if (!ok) throw new Error(`Clickable not found: ${selector} ${text || ""}`);
 }
 
+/* Simulate dragging a Kanban card (found by its text) onto a column */
+async function drag(cardText, columnStatus) {
+  await waitFor(`[...document.querySelectorAll(".kanban-card")].some((c) => c.innerText.includes(${JSON.stringify(cardText)}))`, "kanban card");
+  const ok = await evaluate(`(async () => {
+    const card = [...document.querySelectorAll(".kanban-card")].find((c) => c.innerText.includes(${JSON.stringify(cardText)}));
+    const column = document.querySelector('section[aria-label="${columnStatus} column"]');
+    if (!card || !column) return false;
+    const dt = new DataTransfer();
+    const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+    fire(card, "dragstart");
+    await new Promise((r) => setTimeout(r, 50));
+    fire(column, "dragover");
+    fire(column, "drop");
+    fire(card, "dragend");
+    return true;
+  })()`);
+  if (!ok) throw new Error(`Could not drag "${cardText}" to ${columnStatus}`);
+}
+
+const cardInColumn = (text, status) =>
+  `[...document.querySelectorAll('section[aria-label="${status} column"] .kanban-card')].some((c) => c.innerText.includes(${JSON.stringify(text)}))`;
+
 async function step(name, fn) {
   try {
     await fn();
@@ -181,7 +203,7 @@ await step("Create a project from the Projects page", async () => {
 await step("Owner adds a member by email", async () => {
   await fill(".add-member input", teammate.email);
   await click(".add-member button");
-  await waitFor(hasText("Member added"), "success message");
+  await waitFor(hasText("added to the project"), "success toast");
   await waitFor(hasText("Members (2)"), "member count");
 });
 
@@ -201,16 +223,23 @@ await step("Create a task assigned to the teammate", async () => {
   await waitFor(hasText("Smoke test task"), "task in list");
 });
 
+await step("Kanban: drag the card from Todo to In Progress", async () => {
+  await drag("Smoke test task", "In Progress");
+  await waitFor(hasText("moved to In Progress"), "move toast");
+  await waitFor(cardInColumn("Smoke test task", "In Progress"), "card in In Progress column");
+});
+
+await step("Kanban: dropping on Completed without description is refused (422) and card jumps back", async () => {
+  await drag("Smoke test task", "Completed");
+  await waitFor(hasText("Missing required information: description"), "rule error toast");
+  await waitFor(cardInColumn("Smoke test task", "In Progress"), "card back in In Progress");
+});
+
 await step("Task details: completing without description shows 422 rule", async () => {
-  await click(".task-title a", "Smoke test task");
+  await click("a.kanban-title", "Smoke test task");
   await waitFor("/^\\/tasks\\/\\d+$/.test(location.pathname)", "task details url");
   await fill("select[aria-label='Change status']", "Completed");
   await waitFor(hasText("Missing required information: description"), "completion rule error");
-});
-
-await step("Task details: change status to In Progress", async () => {
-  await fill("select[aria-label='Change status']", "In Progress");
-  await waitFor(hasText("Status changed to In Progress"), "status success");
 });
 
 await step("Owner cannot delete a task that is In Progress (button hidden)", async () => {
@@ -254,7 +283,8 @@ await step("Unknown page shows 404 page", async () => {
 
 await step("Logout returns to login and protects pages again", async () => {
   await goto(projectPath);
-  await click("button", "Logout");
+  await click("button[aria-label=Logout]");
+  await click(".modal button", "Logout"); // confirm dialog
   await waitFor("location.pathname === '/login'", "login page");
   await goto("/");
   await waitFor("location.pathname === '/login'", "still protected");
@@ -262,7 +292,7 @@ await step("Logout returns to login and protects pages again", async () => {
 
 await step("Login through the form", async () => {
   await fill("input[type=email]", owner.email);
-  await fill("input[type=password]", owner.password);
+  await fill("input[autocomplete=current-password]", owner.password);
   await click("button", "Log in");
   await waitFor(hasText("Hello, Owner Smoke"), "dashboard after login");
 });

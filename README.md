@@ -53,6 +53,17 @@ All access is controlled by a **centralized Policy-Based Access Control (PBAC)**
 - Overdue detection
 - Every task tells the frontend what the current user may do (`can_update`, `can_delete`, `can_complete`)
 
+**Kanban board (Jira / Trello style)**
+- Each project opens as a board with **Todo / In Progress / Completed** columns, plus a **List** view toggle
+- **Drag & drop** a card to change its status, using the browser's native drag & drop API (no library)
+- PBAC in the UI: cards you can't update are locked 🔒. If a move breaks a rule (e.g. completing without a description), the server's 422 message is shown and the card jumps back.
+
+**User interface**
+- Sidebar app layout, **light / dark theme** toggle (remembered), responsive down to phone width
+- Avatars, priority/status badges, project progress bars, a donut chart and priority bars on the dashboard
+- Toast messages, confirm dialogs, skeleton loaders, empty and error states
+- Task page shows **"Your permissions"**, computed by the server's policies
+
 **Dashboard**
 - Total / active / owned projects, total / completed / pending / overdue tasks, my open tasks, completion rate, breakdown by status and priority
 
@@ -207,9 +218,9 @@ HTTP request
 ```
 src/
   api/          client.js (Axios + token / 401 interceptors), endpoints.js (all API calls)
-  context/      AuthContext - logged-in user, login/register/logout
-  hooks/        useDebounce (search), useTaskList (filters + pagination)
-  components/   Layout, ProtectedRoute, TaskTable, TaskFilters, forms, UI pieces
+  context/      AuthContext (logged-in user), FeedbackContext (toasts + confirm dialogs)
+  hooks/        useDebounce (search), useTaskList (filters + pagination), useTheme (light/dark)
+  components/   Layout (sidebar), KanbanBoard, TaskTable, TaskFilters, forms, Avatar, Icon, UI pieces
   pages/        Login, Register, Dashboard, Projects, ProjectDetails, Tasks, TaskDetails, Notifications
 ```
 - **Protected routes**: unauthenticated users are redirected to `/login`
@@ -380,7 +391,7 @@ Details and the full test-case tables are in **[TESTING.md](TESTING.md)**.
 | Unit tests (PBAC policies, notification logic, seed) | pytest | 26 | `python -m pytest tests/test_policies.py tests/test_notifications.py tests/test_seed.py` |
 | API tests (auth, projects, members, tasks, dashboard, notifications) | pytest + TestClient | 79 | `python -m pytest` |
 | Postman collection | Postman / Postman CLI | 48 requests, 63 assertions | `postman collection run postman/ARTH-PM.postman_collection.json -e postman/ARTH-PM.local.postman_environment.json` |
-| End-to-end UI | headless Chrome (no extra packages) | 17 steps | `cd frontend && npm run test:e2e` |
+| End-to-end UI (incl. Kanban drag & drop) | headless Chrome (no extra packages) | 18 steps | `cd frontend && npm run test:e2e` |
 
 ```bash
 cd backend
