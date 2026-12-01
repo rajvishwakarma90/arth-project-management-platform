@@ -1,0 +1,105 @@
+# Testing Document
+
+This project is tested at three levels:
+
+| Level | What it checks | Tool | Where |
+|-------|----------------|------|-------|
+| **Unit tests** | One function alone (e.g. a PBAC policy), with no server or database | pytest | `backend/tests/test_policies.py` |
+| **API tests** | Real HTTP requests to endpoints against a fresh in-memory database | pytest + FastAPI TestClient | `backend/tests/test_*.py` |
+| **Manual / Postman tests** | The running server, request by request | Postman / Postman CLI | `postman/` |
+
+## How to run
+
+```bash
+cd backend
+python -m pytest            # all tests
+python -m pytest -v         # one line per test
+python -m pytest tests/test_projects.py   # one file
+```
+
+Postman (with the server running on port 8000):
+```bash
+postman collection run postman/ARTH-PM.postman_collection.json -e postman/ARTH-PM.local.postman_environment.json
+```
+
+Each API test gets a **new empty in-memory SQLite database**, so tests never depend on each other and never touch real data.
+
+---
+
+## Test cases
+
+Status legend: ✅ Pass · ❌ Fail
+
+### A. Authentication (API tests: `test_auth.py`)
+
+| ID | Scenario | Steps | Expected | Status |
+|----|----------|-------|----------|--------|
+| A-01 | Register with valid data | POST /api/auth/register | 201, email lowercased, no password in response | ✅ |
+| A-02 | Register with an existing email | Register the same email twice | 409 Conflict | ✅ |
+| A-03 | Register with a weak password | password = "onlyletters" | 422, error on field `password` | ✅ |
+| A-04 | Register with an invalid email | email = "not-an-email" | 422 | ✅ |
+| A-05 | Login with correct credentials | POST /api/auth/login | 200, access_token returned | ✅ |
+| A-06 | Login with a wrong password | wrong password | 401 "Invalid email or password" | ✅ |
+| A-07 | Access /me without a token | GET /api/auth/me, no header | 401 | ✅ |
+| A-08 | Access /me with a garbage token | Bearer garbage.token.value | 401 | ✅ |
+| A-09 | Access /me with a valid token | login → GET /me | 200, correct user id | ✅ |
+| A-10 | Use a token after logout | logout → GET /me with the same token | 401 | ✅ |
+
+### B. PBAC policies (unit tests: `test_policies.py`)
+
+Users: **owner** (created the project), **member**, **assignee** (member the task is assigned to), **outsider** (not a member).
+
+| ID | Policy | Scenario | Expected | Status |
+|----|--------|----------|----------|--------|
+| B-01 | Project view | owner / member views | Allowed | ✅ |
+| B-02 | Project view | outsider views | Denied | ✅ |
+| B-03 | Project update | owner / member updates | Owner allowed, member denied | ✅ |
+| B-04 | Project delete | owner / member / outsider deletes | Only owner allowed | ✅ |
+| B-05 | Manage members | owner / member | Only owner allowed | ✅ |
+| B-06 | Task create | member / outsider creates | Member allowed, outsider denied | ✅ |
+| B-07 | Task update | creator / assignee updates | Allowed | ✅ |
+| B-08 | Task update | project owner (not creator/assignee) / outsider | Denied | ✅ |
+| B-09 | Task delete | owner deletes a Todo task | Allowed | ✅ |
+| B-10 | Task delete | owner deletes an In Progress task | Denied | ✅ |
+| B-11 | Task delete | non-owner deletes | Denied | ✅ |
+| B-12 | Task complete | assignee completes a task with full info | Allowed | ✅ |
+| B-13 | Task complete | task has no assignee | 422 BusinessRuleError | ✅ |
+| B-14 | Task complete | task description is blank | 422 BusinessRuleError | ✅ |
+| B-15 | Task complete | outsider tries | 403 (permission checked before business rules) | ✅ |
+| B-16 | Engine | allowed action | authorize() returns quietly | ✅ |
+| B-17 | Engine | denied action | authorize() raises 403 | ✅ |
+
+### C. Projects (API tests: `test_projects.py`)
+
+| ID | Scenario | Steps | Expected | Status |
+|----|----------|-------|----------|--------|
+| C-01 | Create a project | POST /api/projects `{"name":"  Mobile App  "}` | 201, name trimmed, is_owner=true, member_count=1 | ✅ |
+| C-02 | Create without login | no token | 401 | ✅ |
+| C-03 | Create with a 1-char name | `{"name":"A"}` | 422 | ✅ |
+| C-04 | List shows only my projects | other user lists | total = 0 | ✅ |
+| C-05 | List includes projects I'm a member of | add as member → list | total = 1, is_owner=false | ✅ |
+| C-06 | Search + pagination | 3 projects, `?search=WEB&limit=1` | total=2, total_pages=2, 1 item | ✅ |
+| C-07 | Invalid page | `?page=0` | 422 | ✅ |
+| C-08 | Owner views project | GET /api/projects/{id} | 200 | ✅ |
+| C-09 | Member views project | member → GET | 200 | ✅ |
+| C-10 | Non-member views project | outsider → GET | 403 | ✅ |
+| C-11 | View a missing project | GET /api/projects/9999 | 404 | ✅ |
+| C-12 | Owner updates project | PUT `{"name":"Website v2"}` | 200, description unchanged | ✅ |
+| C-13 | Member updates project | member → PUT | 403 | ✅ |
+| C-14 | Update with an empty body | PUT `{}` | 422 | ✅ |
+| C-15 | Member deletes project | member → DELETE | 403 | ✅ |
+| C-16 | Owner deletes project | DELETE → GET again | 200, then 404; its tasks are deleted too | ✅ |
+
+---
+
+## Latest run
+
+pytest:
+```
+43 passed
+```
+
+Postman CLI (against the running server):
+```
+requests 21 executed, 0 failed · assertions 26 executed, 0 failed
+```

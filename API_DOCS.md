@@ -1,0 +1,182 @@
+# API Documentation
+
+Base URL (local): `http://localhost:8000`
+Interactive docs: `http://localhost:8000/docs` (Swagger UI) · `http://localhost:8000/redoc`
+Postman: import `postman/ARTH-PM.postman_collection.json` + `postman/ARTH-PM.local.postman_environment.json`
+
+---
+
+## 1. Conventions
+
+### Authentication
+All endpoints except `register`, `login` and `health` need a JWT in the header:
+
+```
+Authorization: Bearer <access_token>
+```
+
+### Response format
+Every response uses the same envelope.
+
+**Success**
+```json
+{ "success": true, "message": "Project created", "data": { ... } }
+```
+
+**Error**
+```json
+{ "success": false, "message": "Only the project owner can delete this project", "errors": null }
+```
+
+**Validation error (422)**: `errors` lists each invalid field:
+```json
+{
+  "success": false,
+  "message": "Validation failed",
+  "errors": [{ "field": "name", "message": "String should have at least 2 characters" }]
+}
+```
+
+### Paginated lists
+List endpoints accept `?page=1&limit=10` (limit max 100) and return:
+```json
+{ "items": [ ... ], "total": 42, "page": 1, "limit": 10, "total_pages": 5 }
+```
+
+### Status codes
+
+| Code | Meaning |
+|------|---------|
+| 200 | OK |
+| 201 | Created |
+| 401 | Not logged in: token missing, invalid, expired or logged out |
+| 403 | Logged in, but a PBAC policy denies the action |
+| 404 | Resource not found |
+| 409 | Conflict (e.g. email already registered) |
+| 422 | Invalid input, or a business rule is broken (e.g. completing a task with no assignee) |
+| 500 | Unexpected server error (details are logged, never returned) |
+
+---
+
+## 2. Authentication
+
+### POST `/api/auth/register`
+Create an account. **Auth:** none.
+
+Request
+```json
+{ "name": "Rahul Sharma", "email": "rahul@example.com", "password": "StrongPass1" }
+```
+Rules: name 2–100 chars · valid email (stored lowercase) · password 8–72 chars with at least one letter and one number.
+
+Response `201`
+```json
+{
+  "success": true,
+  "message": "Registration successful",
+  "data": { "id": 1, "name": "Rahul Sharma", "email": "rahul@example.com", "created_at": "2026-12-01T10:00:00Z" }
+}
+```
+Errors: `409` email already exists · `422` invalid fields.
+
+### POST `/api/auth/login`
+**Auth:** none.
+
+Request
+```json
+{ "email": "rahul@example.com", "password": "StrongPass1" }
+```
+Response `200`
+```json
+{
+  "success": true,
+  "message": "Login successful",
+  "data": {
+    "access_token": "eyJhbGciOi...",
+    "token_type": "bearer",
+    "expires_in": 3600,
+    "user": { "id": 1, "name": "Rahul Sharma", "email": "rahul@example.com", "created_at": "..." }
+  }
+}
+```
+Errors: `401` "Invalid email or password" (the same message for an unknown email and a wrong password).
+
+### POST `/api/auth/logout`
+Revokes the current token, so it can't be used again. **Auth:** required.
+Response `200` `{ "success": true, "message": "Logged out successfully", "data": null }`
+
+### GET `/api/auth/me`
+Returns the logged-in user. **Auth:** required.
+Errors: `401`.
+
+---
+
+## 3. Projects
+
+| Method | URL | Who is allowed (PBAC) |
+|--------|-----|------------------------|
+| POST | `/api/projects` | any logged-in user (becomes the owner) |
+| GET | `/api/projects` | any logged-in user (sees only their projects) |
+| GET | `/api/projects/{id}` | project **members** |
+| PUT | `/api/projects/{id}` | project **owner** |
+| DELETE | `/api/projects/{id}` | project **owner** |
+
+**Project object**
+```json
+{
+  "id": 1,
+  "name": "Website Redesign",
+  "description": "New landing page",
+  "owner": { "id": 1, "name": "Rahul Sharma", "email": "rahul@example.com" },
+  "member_count": 3,
+  "task_count": 12,
+  "is_owner": true,
+  "created_at": "2026-12-01T10:00:00Z",
+  "updated_at": "2026-12-01T10:00:00Z"
+}
+```
+
+### POST `/api/projects`
+Request
+```json
+{ "name": "Website Redesign", "description": "New landing page" }
+```
+Rules: name 2–150 chars (trimmed) · description optional, max 2000 chars.
+The creator becomes the **owner** and is added as the first **member**.
+Response `201` → Project object. Errors: `401`, `422`.
+
+### GET `/api/projects`
+Lists the projects the user is a member of (including ones they own), newest first.
+
+| Query param | Default | Description |
+|-------------|---------|-------------|
+| `search` | — | case-insensitive match on the project name |
+| `page` | 1 | page number (≥ 1) |
+| `limit` | 10 | items per page (1–100) |
+
+Example: `GET /api/projects?search=web&page=1&limit=10`
+Response `200` → paginated list of Project objects. Errors: `401`, `422` (invalid page/limit).
+
+### GET `/api/projects/{id}`
+Response `200` → Project object.
+Errors: `401` · `403` "Only project members can view this project" · `404` "Project not found".
+
+### PUT `/api/projects/{id}`
+Send only the fields you want to change (at least one).
+```json
+{ "name": "Website Redesign v2" }
+```
+Response `200` → updated Project object.
+Errors: `401` · `403` "Only the project owner can update this project" · `404` · `422`.
+
+### DELETE `/api/projects/{id}`
+Deletes the project **and all its members and tasks** (cascade).
+Response `200` `{ "success": true, "message": "Project deleted", "data": null }`
+Errors: `401` · `403` "Only the project owner can delete this project" · `404`.
+
+---
+
+## 4. Health
+
+### GET `/health`
+**Auth:** none. Response `{ "status": "ok", "environment": "development" }`
