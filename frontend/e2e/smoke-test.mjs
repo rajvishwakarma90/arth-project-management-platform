@@ -1,0 +1,283 @@
+/*
+ * END-TO-END SMOKE TEST - clicks through the real app in a real browser.
+ *
+ * It uses headless Chrome through the Chrome DevTools Protocol (CDP), with
+ * only Node's built-in fetch + WebSocket, so no extra packages are needed.
+ *
+ * Needs: backend on :8000, frontend dev server on :5173, Google Chrome.
+ * Run:   node e2e/smoke-test.mjs
+ */
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const APP = process.env.APP_URL || "http://localhost:5173";
+const API = process.env.API_URL || "http://localhost:8000";
+const CHROME = process.env.CHROME_PATH || "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const PORT = 9333;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const results = [];
+const jsErrors = [];
+
+// ---------------------------------------------------------------- browser
+const profileDir = mkdtempSync(join(tmpdir(), "arth-e2e-"));
+const chrome = spawn(CHROME, [
+  "--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${profileDir}`,
+  "--no-first-run", "--window-size=1280,900", "about:blank",
+]);
+
+async function connect() {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const pages = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+      const page = pages.find((p) => p.type === "page");
+      if (page) return page.webSocketDebuggerUrl;
+    } catch { /* chrome still starting */ }
+    await sleep(250);
+  }
+  throw new Error("Chrome did not start");
+}
+
+const ws = new WebSocket(await connect());
+await new Promise((resolve) => ws.addEventListener("open", resolve, { once: true }));
+
+let nextId = 1;
+const pending = new Map();
+ws.addEventListener("message", (event) => {
+  const msg = JSON.parse(event.data);
+  if (msg.id && pending.has(msg.id)) {
+    pending.get(msg.id)(msg);
+    pending.delete(msg.id);
+  } else if (msg.method === "Runtime.exceptionThrown") {
+    jsErrors.push(msg.params.exceptionDetails.exception?.description || msg.params.exceptionDetails.text);
+  } else if (msg.method === "Runtime.consoleAPICalled" && msg.params.type === "error") {
+    jsErrors.push(msg.params.args.map((a) => a.value ?? a.description).join(" "));
+  }
+});
+
+function send(method, params = {}) {
+  const id = nextId++;
+  ws.send(JSON.stringify({ id, method, params }));
+  return new Promise((resolve) => pending.set(id, resolve));
+}
+
+async function evaluate(expression) {
+  const res = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  if (res.result?.exceptionDetails) throw new Error(res.result.exceptionDetails.text);
+  return res.result?.result?.value;
+}
+
+async function waitFor(expression, label, timeout = 8000) {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    try {
+      if (await evaluate(expression)) return;
+    } catch { /* page navigating */ }
+    await sleep(150);
+  }
+  throw new Error(`Timed out waiting for: ${label}`);
+}
+
+const hasText = (text) => `document.body && document.body.innerText.includes(${JSON.stringify(text)})`;
+
+async function goto(path) {
+  await send("Page.navigate", { url: APP + path });
+  await waitFor("document.readyState === 'complete'", `load ${path}`);
+}
+
+/* Set an input's value the way React notices it (native setter + input event) */
+async function fill(selector, value) {
+  // wait until the element exists (the page may still be loading data)
+  await waitFor(`!!document.querySelector(${JSON.stringify(selector)})`, `element ${selector}`).catch(() => {});
+  const ok = await evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return false;
+    const proto = el.tagName === "SELECT" ? HTMLSelectElement.prototype
+      : el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+    return true;
+  })()`);
+  if (!ok) throw new Error(`Element not found: ${selector}`);
+}
+
+async function click(selector, text) {
+  const find = `[...document.querySelectorAll(${JSON.stringify(selector)})]${
+    text ? `.find((e) => e.innerText.trim().includes(${JSON.stringify(text)}))` : "[0]"
+  }`;
+  await waitFor(`!!(${find})`, `clickable ${selector} ${text || ""}`).catch(() => {});
+  const ok = await evaluate(`(() => {
+    const el = ${find};
+    if (!el) return false;
+    el.click();
+    return true;
+  })()`);
+  if (!ok) throw new Error(`Clickable not found: ${selector} ${text || ""}`);
+}
+
+async function step(name, fn) {
+  try {
+    await fn();
+    results.push(["PASS", name]);
+  } catch (error) {
+    results.push(["FAIL", `${name} -> ${error.message}`]);
+  }
+}
+
+// ---------------------------------------------------------------- scenario
+await send("Runtime.enable");
+await send("Page.enable");
+
+const stamp = Date.now();
+const owner = { name: "Owner Smoke", email: `owner_${stamp}@test.com`, password: "Password123" };
+const teammate = { name: "Teammate Smoke", email: `mate_${stamp}@test.com`, password: "Password123" };
+
+// teammate is created through the API (only needs to exist)
+const reg = await fetch(`${API}/api/auth/register`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(teammate),
+}).then((r) => r.json());
+const teammateId = reg.data.id;
+
+await step("Unauthenticated user is redirected to /login", async () => {
+  await goto("/projects");
+  await waitFor("location.pathname === '/login'", "redirect to login");
+});
+
+await step("Register validation shows field errors", async () => {
+  await goto("/register");
+  await fill("input[name=name]", "A");
+  await fill("input[name=password]", "short");
+  await click("button", "Register");
+  await waitFor(hasText("Name must be at least 2 characters"), "name error");
+});
+
+await step("Register a new user through the form -> dashboard", async () => {
+  await fill("input[name=name]", owner.name);
+  await fill("input[name=email]", owner.email);
+  await fill("input[name=password]", owner.password);
+  await fill("input[name=confirm]", owner.password);
+  await click("button", "Register");
+  await waitFor(hasText("Hello, Owner Smoke"), "dashboard greeting");
+  await waitFor(hasText("Total projects"), "stat cards");
+});
+
+let projectPath = "";
+await step("Create a project from the Projects page", async () => {
+  await goto("/projects");
+  await waitFor(hasText("No projects yet"), "empty state");
+  await click("button", "New project");
+  await fill(".modal input", "Smoke Test Website");
+  await fill(".modal textarea", "Created by the e2e smoke test");
+  await click(".modal button[type=submit]");
+  await waitFor("/^\\/projects\\/\\d+$/.test(location.pathname)", "project details url");
+  await waitFor(hasText("Smoke Test Website"), "project title");
+  projectPath = await evaluate("location.pathname");
+});
+
+await step("Owner adds a member by email", async () => {
+  await fill(".add-member input", teammate.email);
+  await click(".add-member button");
+  await waitFor(hasText("Member added"), "success message");
+  await waitFor(hasText("Members (2)"), "member count");
+});
+
+await step("Adding an unknown email shows the API error", async () => {
+  await fill(".add-member input", `nobody_${stamp}@test.com`);
+  await click(".add-member button");
+  await waitFor(hasText("No registered user found with this email"), "404 message");
+});
+
+await step("Create a task assigned to the teammate", async () => {
+  await click("button", "New task");
+  await fill(".modal input[name=title]", "Smoke test task");
+  await fill(".modal select[name=assignee_id]", String(teammateId));
+  await fill(".modal select[name=priority]", "High");
+  await click(".modal button[type=submit]");
+  await waitFor(hasText("Task created"), "task created message");
+  await waitFor(hasText("Smoke test task"), "task in list");
+});
+
+await step("Task details: completing without description shows 422 rule", async () => {
+  await click(".task-title a", "Smoke test task");
+  await waitFor("/^\\/tasks\\/\\d+$/.test(location.pathname)", "task details url");
+  await fill("select[aria-label='Change status']", "Completed");
+  await waitFor(hasText("Missing required information: description"), "completion rule error");
+});
+
+await step("Task details: change status to In Progress", async () => {
+  await fill("select[aria-label='Change status']", "In Progress");
+  await waitFor(hasText("Status changed to In Progress"), "status success");
+});
+
+await step("Owner cannot delete a task that is In Progress (button hidden)", async () => {
+  await waitFor(hasText("Details"), "details loaded");
+  const hasDelete = await evaluate(`[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "Delete")`);
+  if (hasDelete) throw new Error("Delete button should be hidden");
+});
+
+await step("Edit task: add description", async () => {
+  await click("button", "Edit");
+  await fill(".modal textarea[name=description]", "Now it has a description");
+  await click(".modal button[type=submit]");
+  await waitFor(hasText("Task updated"), "update message");
+  await fill("select[aria-label='Change status']", "Completed");
+  await waitFor(hasText("Status changed to Completed"), "completed");
+});
+
+await step("Tasks page: search + filter finds the task", async () => {
+  await goto("/tasks");
+  await fill("input[type=search]", "smoke");
+  await fill("select[aria-label=Status]", "Completed");
+  await waitFor(hasText("Smoke test task"), "task in filtered list");
+  await fill("select[aria-label=Status]", "Todo");
+  await waitFor(hasText("No tasks match these filters"), "empty filtered list");
+});
+
+await step("Dashboard shows updated numbers", async () => {
+  await goto("/");
+  await waitFor(hasText("100%"), "completion rate 100%");
+});
+
+await step("Notifications page loads", async () => {
+  await goto("/notifications");
+  await waitFor(hasText("Notifications"), "page title");
+});
+
+await step("Unknown page shows 404 page", async () => {
+  await goto("/does-not-exist");
+  await waitFor(hasText("Page not found"), "404 text");
+});
+
+await step("Logout returns to login and protects pages again", async () => {
+  await goto(projectPath);
+  await click("button", "Logout");
+  await waitFor("location.pathname === '/login'", "login page");
+  await goto("/");
+  await waitFor("location.pathname === '/login'", "still protected");
+});
+
+await step("Login through the form", async () => {
+  await fill("input[type=email]", owner.email);
+  await fill("input[type=password]", owner.password);
+  await click("button", "Log in");
+  await waitFor(hasText("Hello, Owner Smoke"), "dashboard after login");
+});
+
+// ---------------------------------------------------------------- report
+ws.close();
+chrome.kill();
+await sleep(500);
+try { rmSync(profileDir, { recursive: true, force: true }); } catch { /* ignore */ }
+
+for (const [status, name] of results) console.log(`${status}  ${name}`);
+const ignorable = (e) => /status of 4\d\d/.test(e); // expected API errors in tests above
+const realErrors = jsErrors.filter((e) => !ignorable(e));
+console.log(`\nJavaScript errors: ${realErrors.length}`);
+realErrors.forEach((e) => console.log("  - " + e));
+const failed = results.filter(([s]) => s === "FAIL").length;
+console.log(`\n${results.length - failed} passed, ${failed} failed`);
+process.exit(failed || realErrors.length ? 1 : 0);
