@@ -1,0 +1,502 @@
+# ARTH Project Management Platform
+
+A lightweight **Jira / Trello-style** project management app. Teams create projects, add members, and manage tasks with statuses, priorities, assignees and due dates.
+
+All access is controlled by a **centralized Policy-Based Access Control (PBAC)** engine, and every task event sends an **email notification**.
+
+| | |
+|---|---|
+| **Frontend** | React 18 · Vite · React Router · Axios · plain CSS (responsive + dark mode) |
+| **Backend** | Python 3.12 · FastAPI · SQLAlchemy 2.0 · Pydantic v2 · Alembic · PyJWT · bcrypt |
+| **Database** | PostgreSQL 16 (Docker) · SQLite for quick local development |
+| **Email** | Python `smtplib` + FastAPI BackgroundTasks · Mailpit (local inbox) |
+| **DevOps** | Docker · Docker Compose · Nginx · GitHub Actions CI |
+| **Testing** | pytest (unit + API) · Postman / Postman CLI · headless-Chrome end-to-end test |
+
+---
+
+## Table of contents
+
+1. [Features](#1-features)
+2. [Quick start with Docker (one command)](#2-quick-start-with-docker-one-command)
+3. [Local setup without Docker](#3-local-setup-without-docker)
+4. [Architecture](#4-architecture)
+5. [Policy-Based Access Control (PBAC)](#5-policy-based-access-control-pbac)
+6. [Database schema](#6-database-schema)
+7. [API overview](#7-api-overview)
+8. [Email notifications](#8-email-notifications)
+9. [Testing](#9-testing)
+10. [Environment variables](#10-environment-variables)
+11. [Database migrations](#11-database-migrations)
+12. [Assumptions](#12-assumptions)
+13. [Design decisions and trade-offs](#13-design-decisions-and-trade-offs)
+14. [Project structure](#14-project-structure)
+
+---
+
+## 1. Features
+
+**Authentication**
+- Register, login, logout and "who am I" with **JWT** access tokens
+- Passwords hashed with **bcrypt**; the hash is never returned by the API
+- Real logout: the token's id (`jti`) goes on a revocation list, so it can't be reused
+
+**Projects and members**
+- Create / view / update / delete projects; the creator becomes the **owner** and first **member**
+- Owner adds members **by email** and can remove them (the owner can't be removed)
+- Project list with **search** and **pagination**
+
+**Tasks**
+- Create, view, update, change status, delete
+- Title, description, status (`Todo` / `In Progress` / `Completed`), priority (`Low` / `Medium` / `High`), assignee, due date
+- **Search** (title + description), **filters** (status, priority, project, assignee, "assigned to me"), **sorting**, **pagination**
+- Overdue detection
+- Every task tells the frontend what the current user may do (`can_update`, `can_delete`, `can_complete`)
+
+**Dashboard**
+- Total / active / owned projects, total / completed / pending / overdue tasks, my open tasks, completion rate, breakdown by status and priority
+
+**Email notifications**
+- Sent on task created, assigned, updated, status changed, completed and deleted
+- Sent in the background after the response; every email is logged as `sent` / `failed` / `skipped`
+- In-app notifications page
+
+**Quality**
+- Centralized error handling with one response format: `{ success, message, data }`
+- Request logging, input validation, database constraints
+- **105 automated backend tests**, a Postman collection (48 requests), and an end-to-end browser test
+- One-command Docker setup and GitHub Actions CI
+
+---
+
+## 2. Quick start with Docker (one command)
+
+**Requirements:** [Docker Desktop](https://www.docker.com/products/docker-desktop/) (includes Docker Compose).
+
+```bash
+# 1. Get the code
+git clone <your-repository-url>
+cd arth-project-management-platform
+
+# 2. (Optional) create your own settings - works without this step too
+cp .env.example .env            # Windows (cmd):  copy .env.example .env
+
+# 3. Build and start everything
+docker compose up --build
+```
+
+Wait until the logs show `Application startup complete`, then open:
+
+| URL | What |
+|-----|------|
+| http://localhost:3000 | **The app** (React) |
+| http://localhost:8000/docs | API documentation (Swagger UI) |
+| http://localhost:8000/redoc | API documentation (ReDoc) |
+| http://localhost:8025 | **Mailpit inbox**: every task email lands here |
+
+**Load demo data** (optional, in a second terminal):
+```bash
+docker compose exec backend python -m app.seed
+```
+Demo logins (password for all: `Password123`):
+
+| Email | Role in the demo |
+|-------|------------------|
+| `alice@demo.com` | owner of "Website Redesign" |
+| `bob@demo.com` | owner of "Mobile App", member of "Website Redesign" |
+| `carol@demo.com` | member of both projects |
+
+**Useful Docker commands**
+```bash
+docker compose up --build -d          # start in the background
+docker compose ps                     # see running services and health
+docker compose logs -f backend        # follow backend logs
+docker compose exec backend python -m pytest            # run backend tests in the container
+docker compose exec backend python -m alembic current   # current migration
+docker compose down                   # stop
+docker compose down -v                # stop AND delete the database volume
+```
+
+**What starts**
+```
+             ┌────────────────────────────── docker compose ──────────────────────────────┐
+ browser ──► │ frontend (Nginx :3000) ──/api──► backend (FastAPI :8000) ──► db (Postgres) │
+             │                                        │                                   │
+             │                                        └──SMTP──► mailpit (:1025 / :8025)  │
+             └────────────────────────────────────────────────────────────────────────────┘
+```
+- `db` has a **healthcheck**, so the backend waits until Postgres accepts connections
+- The backend runs **`alembic upgrade head`** automatically on start, then starts the API
+- The frontend waits until the backend is **healthy**
+- Postgres data is kept in the `postgres_data` volume
+
+---
+
+## 3. Local setup without Docker
+
+**Requirements:** Python 3.12+, Node.js 20+.
+
+### Backend
+```bash
+cd backend
+python -m venv .venv
+.venv\Scripts\activate            # macOS/Linux:  source .venv/bin/activate
+python -m pip install -r requirements.txt
+copy .env.example .env            # macOS/Linux:  cp .env.example .env
+python -m alembic upgrade head    # create the tables (SQLite file dev.db)
+python -m app.seed                # optional demo data
+python -m uvicorn app.main:app --reload
+```
+The API runs at http://localhost:8000 (Swagger at `/docs`).
+
+> We use `python -m <tool>` (instead of `uvicorn ...` / `alembic ...`) everywhere. It always uses the virtual environment's Python and also works on machines where security policies block `.exe` launchers in `.venv\Scripts`.
+
+By default the local setup uses **SQLite** (`DATABASE_URL=sqlite:///./dev.db`), so no database server is needed. To use PostgreSQL instead, set:
+```
+DATABASE_URL=postgresql+psycopg2://USER:PASSWORD@localhost:5432/DBNAME
+```
+
+### Frontend
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Open http://localhost:5173. The Vite dev server forwards `/api/*` to `http://localhost:8000`.
+
+---
+
+## 4. Architecture
+
+### Request flow (backend)
+```
+HTTP request
+    │
+    ▼
+┌──────────────┐  CORS + request logging middleware
+│   main.py    │  centralized exception handlers (core/exceptions.py)
+└──────┬───────┘
+       ▼
+┌──────────────┐  routers/     - URLs, request/response schemas, status codes
+│   Router     │  Depends(get_current_user) - JWT check (core/dependencies.py)
+└──────┬───────┘
+       ▼
+┌──────────────┐  services/    - business logic, transactions
+│   Service    │──► authorization/ authorize(user, action, resource)   ◄── PBAC
+└──────┬───────┘──► notification_service (emails after the response)
+       ▼
+┌──────────────┐  models/      - SQLAlchemy ORM (tables, relationships)
+│   Models     │
+└──────┬───────┘
+       ▼
+  PostgreSQL / SQLite
+```
+
+**Layers and why**
+
+| Layer | Folder | Responsibility |
+|-------|--------|----------------|
+| Routers | `app/routers` | HTTP only: parse input, call a service, wrap the output. No business rules. |
+| Schemas | `app/schemas` | Pydantic models that validate requests and shape responses (e.g. `password_hash` can never leak) |
+| Services | `app/services` | Business logic: "load → authorize → validate → change → notify → commit" |
+| Authorization | `app/authorization` | All permission rules in **one** place (PBAC) |
+| Models | `app/models` | Database tables and relationships |
+| Core | `app/core` | Config, security (JWT/bcrypt), errors, logging, email sender, dependencies |
+
+### Frontend
+```
+src/
+  api/          client.js (Axios + token / 401 interceptors), endpoints.js (all API calls)
+  context/      AuthContext - logged-in user, login/register/logout
+  hooks/        useDebounce (search), useTaskList (filters + pagination)
+  components/   Layout, ProtectedRoute, TaskTable, TaskFilters, forms, UI pieces
+  pages/        Login, Register, Dashboard, Projects, ProjectDetails, Tasks, TaskDetails, Notifications
+```
+- **Protected routes**: unauthenticated users are redirected to `/login`
+- The Axios **request interceptor** adds `Authorization: Bearer <token>`, and the **response interceptor** logs out on `401`
+- Buttons (Edit / Delete / status) are shown according to the `permissions` the API computes. The backend still enforces every rule.
+- Loading, empty and error states on every page; responsive down to phone width; dark mode
+
+---
+
+## 5. Policy-Based Access Control (PBAC)
+
+### Why PBAC and not RBAC?
+**RBAC** asks *"what role do you have?"* (admin / user). **PBAC** asks *"given who you are and the facts about this resource, does a policy allow this action?"*
+
+The same user can edit one task and be refused on another, because the decision depends on **attributes**: who created the task, who it's assigned to, its status, and project membership. There are no roles anywhere in this system.
+
+### How it works
+```
+service code:   authorize(current_user, Action.TASK_DELETE, task)
+                         │
+                         ▼
+policy_engine.py   POLICIES[Action.TASK_DELETE]  ──►  task_policies.can_delete_task(user, task)
+                                                              │
+                                                              ▼
+                                                 Decision(allowed, reason, is_business_rule)
+                         │
+        allowed ─────────┼──► return, code continues
+        denied (rule) ───┼──► BusinessRuleError → 422
+        denied ──────────┴──► ForbiddenError    → 403
+```
+
+| File | Purpose |
+|------|---------|
+| `authorization/actions.py` | `Action` enum: every action in the system, e.g. `task:delete` |
+| `authorization/decision.py` | `Decision` result + helpers `allow()`, `deny()`, `deny_business_rule()` |
+| `authorization/project_policies.py` | Project rules (pure functions, no HTTP, no DB writes) |
+| `authorization/task_policies.py` | Task rules |
+| `authorization/policy_engine.py` | `authorize()`, `can()`, `check()`, and the action → policy registry |
+
+Key properties:
+- **Centralized**: no route or service writes `if project.owner_id == user.id` itself
+- **Deny by default**: an action without a registered policy is denied
+- **Pure policy functions**: easy to unit-test (17 tests with no database)
+- **Every denial is logged** with user, action, resource and reason
+- **The frontend gets the same answers**: `can()` computes `task.permissions` for the UI
+
+### The policies
+
+| # | Action | Rule | Denied with |
+|---|--------|------|-------------|
+| 1 | View project (and its members/tasks) | user is a **project member** | 403 |
+| 2 | Update project | user is the **project owner** | 403 |
+| 3 | Delete project | user is the **project owner** | 403 |
+| 4 | Create task | user is a **project member** | 403 |
+| 5 | Update task | user is the **task creator OR the assignee** | 403 |
+| 6 | Delete task | task status is **Todo AND** user is the **project owner** | 403 |
+| 7 | Complete task | user may update it, **and** the task has an **assignee** and **required info** (non-empty title + description) | 403 / **422** |
+| + | Manage members | user is the **project owner** | 403 |
+| + | View task | user is a **project member** | 403 |
+
+**403 vs 422:** 403 means *"you are not allowed"*. 422 means *"you are allowed, but the task isn't ready"* (e.g. no assignee). Permission is always checked **before** the business rule.
+
+---
+
+## 6. Database schema
+
+```
+┌──────────────┐        ┌──────────────────┐        ┌──────────────────┐
+│    users     │        │  project_members │        │     projects     │
+├──────────────┤        ├──────────────────┤        ├──────────────────┤
+│ id        PK │◄──┐    │ id            PK │    ┌──►│ id            PK │
+│ name         │   ├────│ user_id       FK │    │   │ name             │
+│ email  UQ,IX │   │    │ project_id    FK │────┤   │ description      │
+│ password_hash│   │    │ joined_at        │    │   │ owner_id  FK ────┼──► users
+│ created_at   │   │    │ UQ(project,user) │    │   │ created_at       │
+│ updated_at   │   │    └──────────────────┘    │   │ updated_at       │
+└──────────────┘   │                            │   └──────────────────┘
+       ▲           │    ┌──────────────────┐    │
+       │           │    │      tasks       │    │
+       │           │    ├──────────────────┤    │
+       │           │    │ id            PK │    │
+       │           │    │ project_id FK,IX │────┘  ON DELETE CASCADE
+       │           ├────│ created_by FK,IX │
+       │           └────│ assignee_id FK   │  nullable, ON DELETE SET NULL
+       │                │ title            │
+       │                │ description      │
+       │                │ status   CHECK,IX│  'Todo' | 'In Progress' | 'Completed'
+       │                │ priority CHECK,IX│  'Low' | 'Medium' | 'High'
+       │                │ due_date         │
+       │                │ created_at / updated_at
+       │                └──────────────────┘
+       │
+       │   revoked_tokens: id, jti (UQ), user_id FK, expires_at, revoked_at   (logout)
+       └── notifications:  id, user_id FK, task_id FK (SET NULL), event_type,
+                           recipient_email, subject, body, status, error, created_at, sent_at
+```
+
+Design notes:
+- `project_members` is the **many-to-many** join table; a `UNIQUE(project_id, user_id)` constraint blocks duplicates at database level
+- Deleting a project **cascades** to its members and tasks; deleting a user **unassigns** their tasks (`SET NULL`)
+- Status and priority are stored as text with **CHECK constraints**, which works the same on PostgreSQL and SQLite and is readable in raw SQL
+- **Indexes** on every foreign key and on `status`, `priority` and `email`: the columns used for filtering and joins
+- Timestamps are timezone-aware and set by the database (`server_default=now()`)
+
+---
+
+## 7. API overview
+
+Full documentation, with request/response examples and every error code, is in **[API_DOCS.md](API_DOCS.md)**. Interactive docs are at `/docs`.
+
+| Method | Endpoint | Access |
+|--------|----------|--------|
+| POST | `/api/auth/register` | public |
+| POST | `/api/auth/login` | public |
+| POST | `/api/auth/logout` | logged in |
+| GET | `/api/auth/me` | logged in |
+| GET / POST | `/api/projects` | logged in |
+| GET / PUT / DELETE | `/api/projects/{id}` | member / owner / owner |
+| GET / POST | `/api/projects/{id}/members` | member / owner |
+| DELETE | `/api/projects/{id}/members/{user_id}` | owner |
+| GET / POST | `/api/projects/{id}/tasks` | member |
+| GET | `/api/tasks?search=&status=&priority=&project_id=&assigned_to_me=&sort_by=&order=&page=&limit=` | logged in |
+| GET / PUT / DELETE | `/api/tasks/{id}` | member / creator or assignee / owner + Todo |
+| PATCH | `/api/tasks/{id}/status` | creator or assignee (+ completion rule) |
+| GET | `/api/dashboard/stats` | logged in |
+| GET | `/api/notifications` | logged in |
+| GET | `/health` | public |
+
+**Response format** (every endpoint):
+```json
+{ "success": true,  "message": "Task created", "data": { } }
+{ "success": false, "message": "Only the project owner can delete tasks", "errors": null }
+```
+
+**Postman:** import `postman/ARTH-PM.postman_collection.json` and `postman/ARTH-PM.local.postman_environment.json`, then select the "ARTH PM - Local" environment. Login saves the JWT automatically.
+
+---
+
+## 8. Email notifications
+
+| Event | Recipients |
+|-------|------------|
+| Task created | assignee + project owner |
+| Task assigned / reassigned | the new assignee |
+| Task updated | creator + assignee + owner |
+| Status changed | creator + assignee + owner |
+| Task completed | creator + assignee + owner |
+| Task deleted | creator + assignee |
+
+The person who performed the action is **not** emailed, and nobody gets duplicates.
+
+**Two-phase delivery**
+1. Inside the request: `notify_task_event()` decides the recipients and saves `pending` rows in `notifications`, all in the same transaction as the task change.
+2. After the response: a FastAPI **background task** sends each email over SMTP and marks it `sent`, `failed` (with the error) or `skipped` (when `EMAIL_ENABLED=false`).
+
+So the API never waits for the mail server, and a mail-server outage never breaks a request.
+
+**See the emails:** with Docker, open **http://localhost:8025** (Mailpit). To send real emails, set the SMTP variables (a Gmail example is in `.env.example`).
+
+---
+
+## 9. Testing
+
+Details and the full test-case tables are in **[TESTING.md](TESTING.md)**.
+
+| Type | Tool | Count | Command |
+|------|------|-------|---------|
+| Unit tests (PBAC policies, notification logic, seed) | pytest | 26 | `python -m pytest tests/test_policies.py tests/test_notifications.py tests/test_seed.py` |
+| API tests (auth, projects, members, tasks, dashboard, notifications) | pytest + TestClient | 79 | `python -m pytest` |
+| Postman collection | Postman / Postman CLI | 48 requests, 63 assertions | `postman collection run postman/ARTH-PM.postman_collection.json -e postman/ARTH-PM.local.postman_environment.json` |
+| End-to-end UI | headless Chrome (no extra packages) | 17 steps | `cd frontend && npm run test:e2e` |
+
+```bash
+cd backend
+python -m pytest          # 105 passed in ~6 s
+```
+
+- Every API test runs against a fresh **in-memory database**, so tests are independent and never touch real data
+- Emails are tested with a fake SMTP sender (`monkeypatch`)
+- **CI** (GitHub Actions, `.github/workflows/ci.yml`) runs the backend tests, builds the frontend, and starts the whole `docker compose` stack to smoke-test it on every push
+
+---
+
+## 10. Environment variables
+
+Secrets are **never** in the code. They come from environment variables or a `.env` file, which is git-ignored. Templates: [`.env.example`](.env.example) (Docker) and [`backend/.env.example`](backend/.env.example) (local).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DATABASE_URL` | `sqlite:///./dev.db` | SQLAlchemy URL (Docker sets the Postgres URL) |
+| `SECRET_KEY` | dev value | **Change it.** Signs JWTs. Generate: `python -c "import secrets; print(secrets.token_hex(32))"` |
+| `JWT_ALGORITHM` | `HS256` | JWT signing algorithm |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | `60` | Token lifetime |
+| `BCRYPT_ROUNDS` | `12` | Password hashing cost |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated frontend URLs |
+| `LOG_LEVEL` | `INFO` | Logging level |
+| `EMAIL_ENABLED` | `false` (local) / `true` (Docker) | Send emails, or just record them |
+| `SMTP_HOST` / `SMTP_PORT` | `localhost` / `1025` | Mail server (`mailpit` in Docker) |
+| `SMTP_USERNAME` / `SMTP_PASSWORD` | empty | Mail server login, if needed |
+| `SMTP_USE_TLS` | `false` | `true` for Gmail / real servers |
+| `SMTP_FROM` | `ARTH PM <no-reply@arth-pm.local>` | Sender address |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `arth` / … / `arth_pm` | Docker Postgres credentials |
+
+---
+
+## 11. Database migrations
+
+The schema is managed by **Alembic** (`backend/alembic/versions/`):
+
+| Migration | What it does |
+|-----------|--------------|
+| `create_users_projects_members_tasks` | users, projects, project_members, tasks + indexes, FKs, CHECK constraints |
+| `add_revoked_tokens_table_for_logout` | token revocation list |
+| `add_notifications_table_for_task_emails` | email notification log |
+
+```bash
+cd backend
+python -m alembic upgrade head                         # apply all migrations
+python -m alembic current                              # show current version
+python -m alembic downgrade -1                         # undo the last one
+python -m alembic revision --autogenerate -m "message" # create a new one after changing models
+```
+In Docker, `upgrade head` runs automatically when the backend container starts.
+
+---
+
+## 12. Assumptions
+
+1. **Any registered user can create projects** and automatically becomes the owner and first member.
+2. **Only the owner manages members.** Members are added by the email of an **existing** account (no invitations to unregistered emails).
+3. **The owner cannot be removed** from their own project, and ownership can't be transferred.
+4. **Removing a member unassigns their tasks** in that project (the tasks are kept).
+5. **The assignee must be a project member.**
+6. **New tasks always start as `Todo`.** The status is changed afterwards.
+7. **"Required information" for completion** = a non-empty title **and** description, plus an assignee.
+8. **"Active project"** = has at least one task that isn't Completed. **"Pending task"** = Todo or In Progress.
+9. **Due dates can't be set in the past.** An existing past due date can be kept when editing.
+10. **The project owner can only update tasks they created or are assigned to.** The assignment says "creator or assignee", so ownership alone doesn't grant edit rights (it does grant delete rights for Todo tasks).
+11. Moving a task **out of** Completed is allowed for the creator/assignee.
+12. Dashboard numbers cover the projects the user is a **member** of.
+13. Emails go to the people involved in the task, never to the person who performed the action.
+
+---
+
+## 13. Design decisions and trade-offs
+
+| Decision | Why | Trade-off |
+|----------|-----|-----------|
+| **Policies as Python functions** in a registry | Readable, type-checked, unit-testable, fast | Changing a rule needs a deploy (a YAML/DB policy store would allow runtime changes, but adds complexity) |
+| **Stateless JWT + revocation table** | Simple horizontal scaling; real logout | One DB lookup per request; expired rows could be cleaned up by a scheduled job |
+| **No refresh tokens** | Keeps the scope small | Users log in again after 60 minutes |
+| **Emails via BackgroundTasks** (not Celery/Redis) | No extra infrastructure; the API stays fast | A crash between response and sending can leave a `pending` row (it stays visible in the table and could be retried by a job) |
+| **Enums as VARCHAR + CHECK** | Same on PostgreSQL and SQLite; easy migrations | Slightly less strict than a native PG enum type |
+| **SQLite for local dev, PostgreSQL in Docker** | Zero-setup local development | Small dialect differences, covered by CI running on Postgres |
+| **Offset pagination** | Simple, supports "page X of Y" | Deep pages get slower on huge tables (cursor pagination would fix that) |
+| **Plain CSS** instead of a UI library | No extra dependencies; full control | More CSS to write by hand |
+| **Nginx proxies `/api`** to the backend | One origin for the browser, no CORS issues in production | One more hop |
+
+**Possible next steps:** refresh tokens, task comments and activity history, project roles/invitations, rate limiting, retrying failed emails, cursor pagination, more frontend unit tests.
+
+---
+
+## 14. Project structure
+
+```
+arth-project-management-platform/
+├── docker-compose.yml          # one file to run everything
+├── .env.example                # Docker settings template
+├── README.md · API_DOCS.md · TESTING.md
+├── .github/workflows/ci.yml    # CI: tests + build + docker smoke test
+├── postman/                    # Postman collection + environment
+├── backend/
+│   ├── Dockerfile · requirements.txt · .env.example · alembic.ini · pytest.ini
+│   ├── alembic/versions/       # database migrations
+│   ├── app/
+│   │   ├── main.py             # FastAPI app, middleware, routers
+│   │   ├── seed.py             # demo data
+│   │   ├── core/               # config, security, exceptions, logging, email, dependencies
+│   │   ├── database/           # engine, session, Base
+│   │   ├── models/             # SQLAlchemy models
+│   │   ├── schemas/            # Pydantic request/response models
+│   │   ├── authorization/      # PBAC engine + policies
+│   │   ├── services/           # business logic
+│   │   └── routers/            # API endpoints
+│   └── tests/                  # pytest unit + API tests
+└── frontend/
+    ├── Dockerfile · nginx.conf · package.json · vite.config.js · .env.example
+    ├── e2e/smoke-test.mjs      # end-to-end browser test
+    └── src/                    # api, context, hooks, components, pages, styles
+```
