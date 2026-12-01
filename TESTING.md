@@ -147,6 +147,7 @@ Users: **owner**, **member** (creates tasks), **assignee**, **outsider**.
 | F-32 | Outsider lists tasks | total 0 (never sees other projects) | ✅ |
 | F-33 | GET /projects/{id}/tasks as member / outsider | 200 (4 tasks) / 403 | ✅ |
 | F-34 | status=Done, sort_by=password, limit=1000 | 422 each | ✅ |
+| F-35 | sort_by=priority&order=desc | High, High, Medium, Low (by meaning, not alphabetical) | ✅ |
 
 ### G. Dashboard (API tests: `test_dashboard.py`)
 
@@ -175,13 +176,51 @@ The SMTP sender is replaced by a fake recorder (pytest `monkeypatch`), so tests 
 
 > End-to-end email delivery (real SMTP → Mailpit inbox) is checked in the Docker setup at `http://localhost:8025`.
 
+### H. Demo data (`test_seed.py`)
+
+| ID | Scenario | Expected | Status |
+|----|----------|----------|--------|
+| H-01 | Run the seed twice | 3 users, 2 projects, 8 tasks; the second run adds nothing | ✅ |
+| H-02 | Log in as alice@demo.com | 200; dashboard shows 1 project, 5 tasks, 1 overdue | ✅ |
+
+### I. End-to-end UI (`frontend/e2e/smoke-test.mjs`)
+
+Drives a real headless Chrome through the running app (backend :8000 + frontend :5173) and fails on any JavaScript error.
+Run: `cd frontend && npm run test:e2e`
+
+| ID | Scenario | Status |
+|----|----------|--------|
+| I-01 | Visiting /projects while logged out redirects to /login | ✅ |
+| I-02 | Register form shows field validation errors | ✅ |
+| I-03 | Register through the form → dashboard greeting + stat cards | ✅ |
+| I-04 | Create a project in the modal → project page | ✅ |
+| I-05 | Owner adds a member by email → "Members (2)" | ✅ |
+| I-06 | Adding an unregistered email shows the API message | ✅ |
+| I-07 | Create a task assigned to the teammate | ✅ |
+| I-08 | Completing a task without a description shows the 422 rule message | ✅ |
+| I-09 | Change status to In Progress via the dropdown | ✅ |
+| I-10 | Delete button hidden for an In Progress task (PBAC permissions) | ✅ |
+| I-11 | Edit the task to add a description, then complete it | ✅ |
+| I-12 | Tasks page: search + status filter; empty state when nothing matches | ✅ |
+| I-13 | Dashboard shows 100% completion | ✅ |
+| I-14 | Notifications page loads | ✅ |
+| I-15 | Unknown URL shows the "Page not found" page | ✅ |
+| I-16 | Logout → /login, and protected pages redirect again | ✅ |
+| I-17 | Login through the form → dashboard | ✅ |
+
+Result: **17 passed, 0 failed, 0 JavaScript errors**
+
+### J. Continuous integration
+
+`.github/workflows/ci.yml` runs on every push: all pytest tests → frontend production build → `docker compose up --build` with PostgreSQL, then checks `/health`, the frontend page, a registration through Nginx, and the seed script.
+
 ---
 
 ## Latest run
 
 pytest:
 ```
-102 passed in ~6s
+105 passed in ~6s
 ```
 
 Postman CLI (against the running server):
