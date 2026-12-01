@@ -7,9 +7,9 @@ import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useFeedback } from "../context/FeedbackContext";
-import useTheme from "../hooks/useTheme";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
+import ThemeSwitch from "./ThemeSwitch";
 
 const LINKS = [
   { to: "/", label: "Dashboard", icon: "dashboard", end: true },
@@ -37,7 +37,6 @@ export function Logo() {
 export default function Layout() {
   const { user, logout } = useAuth();
   const { confirm } = useFeedback();
-  const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -72,10 +71,7 @@ export default function Layout() {
         </nav>
 
         <div className="sidebar-bottom">
-          <button className="side-action" onClick={toggleTheme}>
-            <Icon name={theme === "dark" ? "sun" : "moon"} />
-            {theme === "dark" ? "Light mode" : "Dark mode"}
-          </button>
+          <ThemeSwitch />
           <div className="user-card">
             <Avatar name={user?.name} size={34} />
             <div className="user-card-text">

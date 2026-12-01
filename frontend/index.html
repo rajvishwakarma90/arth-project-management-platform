@@ -10,10 +10,11 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <script>
-      // Apply the saved light/dark theme BEFORE the page draws (no flash).
+      // Apply the saved theme BEFORE the page draws (no flash).
+      // "system" (or nothing saved) -> no attribute -> CSS follows the OS.
       try {
         var saved = localStorage.getItem("arth_pm_theme");
-        if (saved) document.documentElement.setAttribute("data-theme", saved);
+        if (saved === "light" || saved === "dark") document.documentElement.setAttribute("data-theme", saved);
       } catch (e) {}
     </script>
   </head>
