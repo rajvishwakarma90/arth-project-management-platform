@@ -77,7 +77,7 @@ INTROS = {
 # ---------------------------------------------------------------------------
 # Phase 1 - decide recipients and save "pending" notifications
 # ---------------------------------------------------------------------------
-def _recipients(event: TaskEvent, task: Task, actor: User) -> list[User]:
+def _recipients(event: TaskEvent, task: Task, actor: User, exclude_user_ids: set[int]) -> list[User]:
     owner = task.project.owner
     if event == TaskEvent.ASSIGNED:
         candidates = [task.assignee]
@@ -92,7 +92,7 @@ def _recipients(event: TaskEvent, task: Task, actor: User) -> list[User]:
     # (e.g. creator and owner are often the same person).
     unique: dict[int, User] = {}
     for user in candidates:
-        if user is not None and user.id != actor.id:
+        if user is not None and user.id != actor.id and user.id not in exclude_user_ids:
             unique[user.id] = user
     return list(unique.values())
 
@@ -128,15 +128,17 @@ def notify_task_event(
     task: Task,
     actor: User,
     changes: dict | None = None,
+    exclude_user_ids: set[int] | None = None,
 ) -> list[int]:
     """Create one 'pending' notification per recipient.
 
     `changes` example: {"status": ("Todo", "In Progress")}
+    `exclude_user_ids`: people who must NOT get this email (e.g. already notified)
     Call this BEFORE deleting a task (we need its data for the email).
     Returns the new notification ids -> pass them to deliver_notifications().
     """
     notifications = []
-    for recipient in _recipients(event, task, actor):
+    for recipient in _recipients(event, task, actor, exclude_user_ids or set()):
         notification = Notification(
             user_id=recipient.id,
             # for a deleted task we don't keep the link (the row will be gone)
