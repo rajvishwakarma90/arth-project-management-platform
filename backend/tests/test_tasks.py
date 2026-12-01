@@ -313,6 +313,11 @@ def test_sort_by_title_ascending(client, people, many_tasks):
     assert titles == sorted(titles)
 
 
+def test_sort_by_priority_uses_meaning_not_alphabet(client, people, many_tasks):
+    items = client.get("/api/tasks?sort_by=priority&order=desc", headers=h(people, "member")).json()["data"]["items"]
+    assert [t["priority"] for t in items] == ["High", "High", "Medium", "Low"]
+
+
 def test_outsider_sees_no_tasks(client, people, many_tasks):
     assert client.get("/api/tasks", headers=h(people, "outsider")).json()["data"]["total"] == 0
 

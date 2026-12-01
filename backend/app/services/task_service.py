@@ -15,7 +15,7 @@ import logging
 import math
 from datetime import date, datetime, time, timezone
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.authorization import Action, authorize, can
@@ -29,14 +29,28 @@ from app.services.project_service import get_project_or_404
 
 logger = logging.getLogger(__name__)
 
+# Priority / status are stored as text, and sorting text gives
+# "High, Low, Medium" (alphabetical). CASE turns them into numbers
+# so they sort by meaning:  Low=1 < Medium=2 < High=3.
+PRIORITY_ORDER = case(
+    (Task.priority == TaskPriority.LOW, 1),
+    (Task.priority == TaskPriority.MEDIUM, 2),
+    (Task.priority == TaskPriority.HIGH, 3),
+)
+STATUS_ORDER = case(
+    (Task.status == TaskStatus.TODO, 1),
+    (Task.status == TaskStatus.IN_PROGRESS, 2),
+    (Task.status == TaskStatus.COMPLETED, 3),
+)
+
 # Allowed values for ?sort_by=  (a whitelist - never put raw user text into ORDER BY)
 SORT_FIELDS = {
     "created_at": Task.created_at,
     "updated_at": Task.updated_at,
     "due_date": Task.due_date,
-    "priority": Task.priority,
-    "title": Task.title,
-    "status": Task.status,
+    "priority": PRIORITY_ORDER,
+    "title": func.lower(Task.title),  # case-insensitive A-Z
+    "status": STATUS_ORDER,
 }
 
 
