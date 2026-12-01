@@ -1,0 +1,8 @@
+# Store text files with LF line endings in git.
+# Important for Docker: shell commands and config files copied into Linux
+# containers break if they contain Windows CRLF line endings.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
