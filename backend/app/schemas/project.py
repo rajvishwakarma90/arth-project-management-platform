@@ -78,6 +78,8 @@ class ProjectResponse(BaseModel):
     owner: UserSummary
     member_count: int
     task_count: int
+    completed_task_count: int          # for the progress bar on project cards
+    members_preview: list[UserSummary]  # first few members, for avatars
     is_owner: bool  # handy for the frontend: show Edit/Delete buttons or not
     created_at: datetime
     updated_at: datetime

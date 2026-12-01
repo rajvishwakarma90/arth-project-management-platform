@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.authorization import Action, authorize
 from app.core.exceptions import NotFoundError
-from app.models import Project, ProjectMember, User
+from app.models import Project, ProjectMember, TaskStatus, User
 from app.schemas.common import PaginatedData
 from app.schemas.project import ProjectCreate, ProjectResponse, ProjectUpdate, UserSummary
 
@@ -41,6 +41,8 @@ def to_response(project: Project, current_user: User) -> ProjectResponse:
         owner=UserSummary.model_validate(project.owner),
         member_count=len(project.members),
         task_count=len(project.tasks),
+        completed_task_count=sum(1 for t in project.tasks if t.status == TaskStatus.COMPLETED),
+        members_preview=[UserSummary.model_validate(m.user) for m in project.members[:5]],
         is_owner=project.owner_id == current_user.id,
         created_at=project.created_at,
         updated_at=project.updated_at,
@@ -86,7 +88,7 @@ def list_projects(
             # load owner, members and tasks in a few extra queries,
             # instead of one query PER project (the "N+1 problem")
             selectinload(Project.owner),
-            selectinload(Project.members),
+            selectinload(Project.members).selectinload(ProjectMember.user),
             selectinload(Project.tasks),
         )
         .order_by(Project.created_at.desc(), Project.id.desc())  # newest first

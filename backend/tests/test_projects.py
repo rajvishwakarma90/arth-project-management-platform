@@ -45,6 +45,8 @@ def test_create_project_makes_user_owner_and_member(client, owner):
     assert data["owner"]["id"] == owner_id
     assert data["is_owner"] is True
     assert data["member_count"] == 1           # owner auto-added as member
+    assert data["completed_task_count"] == 0
+    assert data["members_preview"][0]["id"] == owner_id
 
 
 def test_create_project_requires_login(client):

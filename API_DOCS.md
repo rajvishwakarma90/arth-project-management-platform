@@ -130,6 +130,8 @@ Errors: `401`.
   "owner": { "id": 1, "name": "Rahul Sharma", "email": "rahul@example.com" },
   "member_count": 3,
   "task_count": 12,
+  "completed_task_count": 5,
+  "members_preview": [{ "id": 1, "name": "Rahul Sharma", "email": "rahul@example.com" }],
   "is_owner": true,
   "created_at": "2026-12-01T10:00:00Z",
   "updated_at": "2026-12-01T10:00:00Z"
