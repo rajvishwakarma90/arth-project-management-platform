@@ -33,6 +33,19 @@ class Settings(BaseSettings):
 
     LOG_LEVEL: str = "INFO"
 
+    # ---- Email notifications (SMTP) ----
+    # EMAIL_ENABLED=false -> emails are NOT sent, only saved in the
+    # notifications table with status "skipped" (handy for local dev).
+    # In Docker we point this at Mailpit, a fake inbox on http://localhost:8025
+    EMAIL_ENABLED: bool = False
+    SMTP_HOST: str = "localhost"
+    SMTP_PORT: int = 1025
+    SMTP_USERNAME: str = ""       # empty -> no login (Mailpit doesn't need one)
+    SMTP_PASSWORD: str = ""
+    SMTP_USE_TLS: bool = False    # true for real servers like Gmail (port 587)
+    SMTP_FROM: str = "ARTH PM <no-reply@arth-pm.local>"
+    SMTP_TIMEOUT_SECONDS: int = 10
+
     @property
     def cors_origins(self) -> list[str]:
         """Turn the comma separated string into a Python list."""
