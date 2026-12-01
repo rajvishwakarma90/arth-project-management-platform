@@ -8,7 +8,13 @@ API TESTS need a database. We must NOT use the real dev.db, so:
 So tests never affect each other or your real data.
 """
 
-import pytest
+import os
+
+# Must be set BEFORE the app (and its settings) are imported.
+os.environ["BCRYPT_ROUNDS"] = "4"      # fast password hashing, tests only
+os.environ["EMAIL_ENABLED"] = "false"  # never send real emails from tests
+
+import pytest  # noqa: E402  (imports after the env setup on purpose)
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker

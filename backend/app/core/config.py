@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "dev-only-secret-change-me"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    # bcrypt cost: higher = slower = harder to brute-force. 12 is a safe default.
+    # Tests set it to 4 (the minimum) only to run faster.
+    BCRYPT_ROUNDS: int = 12
 
     # Comma separated list, e.g. "http://localhost:5173,http://localhost:3000"
     CORS_ALLOWED_ORIGINS: str = "http://localhost:5173"

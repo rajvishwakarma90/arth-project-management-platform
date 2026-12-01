@@ -41,7 +41,8 @@ from app.core.exceptions import UnauthorizedError
 # Passwords
 # ---------------------------------------------------------------------------
 def hash_password(plain_password: str) -> str:
-    salt = bcrypt.gensalt()  # random salt, includes the "cost" (slowness) factor
+    # random salt, includes the "cost" (slowness) factor: 12 = 2^12 rounds
+    salt = bcrypt.gensalt(rounds=settings.BCRYPT_ROUNDS)
     hashed = bcrypt.hashpw(plain_password.encode("utf-8"), salt)
     return hashed.decode("utf-8")
 
