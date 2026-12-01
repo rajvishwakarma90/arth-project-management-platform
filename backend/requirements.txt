@@ -1,0 +1,21 @@
+# ---- Web framework ----
+fastapi==0.115.6            # the API framework
+uvicorn[standard]==0.34.0   # the server that runs FastAPI
+
+# ---- Database ----
+sqlalchemy==2.0.36          # ORM: work with tables as Python classes
+psycopg2-binary==2.9.10     # driver that lets Python talk to PostgreSQL
+alembic==1.14.0             # database migrations (version control for tables)
+
+# ---- Validation & settings ----
+pydantic==2.10.4            # validates request/response data
+pydantic-settings==2.7.0    # reads settings from environment variables / .env
+email-validator==2.2.0      # lets pydantic check that an email looks valid
+
+# ---- Security ----
+PyJWT==2.10.1               # create and verify JWT tokens
+bcrypt==4.2.1               # hash passwords safely
+
+# ---- Testing ----
+pytest==8.3.4               # test runner
+httpx==0.28.1               # needed by FastAPI's TestClient

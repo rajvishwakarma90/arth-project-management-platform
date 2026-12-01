@@ -1,0 +1,27 @@
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Local SQLite database used during development (never commit data)
+*.db
+
+# ---------- Node / React ----------
+node_modules/
+dist/
+build/
+
+# ---------- Secrets ----------
+# Real .env files contain passwords and secret keys -> never commit them.
+# The .env.example files (safe placeholders) ARE committed.
+.env
+.env.local
+
+# ---------- Editors / OS ----------
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
