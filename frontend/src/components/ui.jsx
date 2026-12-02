@@ -123,7 +123,7 @@ export function Pagination({ page, totalPages, total, onChange }) {
   );
 }
 
-/** A popup window. Closes on the ✕ button, Escape key, or a click outside. */
+/** A popup window. Closes on the close (X) button, Escape key, or a click outside. */
 export function Modal({ title, onClose, children }) {
   return (
     <div

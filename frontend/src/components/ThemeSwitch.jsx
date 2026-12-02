@@ -1,5 +1,5 @@
 /*
- * Three-button theme switch:  [☀ Light] [☾ Dark] [🖥 System]
+ * Three-button theme switch:  [Light] [Dark] [System]
  * Works like radio buttons - exactly one is selected.
  */
 import useTheme from "../hooks/useTheme";

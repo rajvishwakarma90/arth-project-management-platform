@@ -149,7 +149,7 @@ export default function DashboardPage() {
         <div>
           <p className="eyebrow">{today}</p>
           <h1>
-            {greeting()}, {firstName} 👋
+            {greeting()}, {firstName}
           </h1>
           <p className="muted">Hello, {user?.name}. Here is what is happening across your projects.</p>
         </div>

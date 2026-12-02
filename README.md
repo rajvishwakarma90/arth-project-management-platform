@@ -56,7 +56,7 @@ All access is controlled by a **centralized Policy-Based Access Control (PBAC)**
 **Kanban board (Jira / Trello style)**
 - Each project opens as a board with **Todo / In Progress / Completed** columns, plus a **List** view toggle
 - **Drag & drop** a card to change its status, using the browser's native drag & drop API (no library)
-- PBAC in the UI: cards you can't update are locked 🔒. If a move breaks a rule (e.g. completing without a description), the server's 422 message is shown and the card jumps back.
+- PBAC in the UI: cards you can't update show a lock icon. If a move breaks a rule (e.g. completing without a description), the server's 422 message is shown and the card jumps back.
 
 **User interface**
 - Sidebar app layout, **light / dark theme** toggle (remembered), responsive down to phone width
