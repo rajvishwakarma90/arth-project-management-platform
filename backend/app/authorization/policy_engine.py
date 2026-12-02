@@ -8,63 +8,81 @@ HOW IT IS USED (in a service):
 
 HOW IT WORKS:
 
+    app starts -> policies.json is loaded and validated (policy_loader.py)
+
     authorize(user, action, resource)
           |
           v
-    POLICIES[action]  -> finds the right policy function
+    POLICIES[action]  -> the list of rules for this action
           |
           v
-    policy(user, resource) -> Decision(allowed? reason?)
+    check each rule in order (ALL must pass):
+        "any_of"          -> at least one condition true?   (conditions.py)
+        "required_fields" -> are these task fields filled?
           |
-     allowed? ----yes----> return (code continues)
+     all passed? ---yes---> return (code continues)
           |
-          no
+          no (first failing rule)
           |
      business rule? --yes--> raise BusinessRuleError  (422)
           |
           no ---------------> raise ForbiddenError     (403)
 
-WHY CENTRALIZED?
+WHY CENTRALIZED + CONFIGURABLE?
   * Routes and services never write "if project.owner_id == user.id" themselves.
-  * All rules live in one folder -> easy to read, change, and test.
-  * Adding a new rule = write one function + add one line to POLICIES.
+  * All rules live in ONE file (policies.json) -> easy to read and change
+    without touching Python code. Set POLICY_FILE in .env to use another file.
+  * Unknown actions are DENIED by default, never silently allowed.
 """
 
 import logging
-from typing import Any, Callable
+from typing import Any
 
-from app.authorization import project_policies, task_policies
 from app.authorization.actions import Action
-from app.authorization.decision import Decision
+from app.authorization.conditions import CONDITIONS
+from app.authorization.decision import Decision, allow, deny, deny_business_rule
+from app.authorization.policy_loader import Rule, load_policies
+from app.core.config import settings
 from app.core.exceptions import BusinessRuleError, ForbiddenError
 from app.models import User
 
 logger = logging.getLogger("app.authorization")
 
-# action  ->  the policy function that decides it
-POLICIES: dict[Action, Callable[[User, Any], Decision]] = {
-    Action.PROJECT_VIEW: project_policies.can_view_project,
-    Action.PROJECT_UPDATE: project_policies.can_update_project,
-    Action.PROJECT_DELETE: project_policies.can_delete_project,
-    Action.PROJECT_MANAGE_MEMBERS: project_policies.can_manage_members,
-    Action.TASK_CREATE: task_policies.can_create_task,
-    Action.TASK_VIEW: task_policies.can_view_task,
-    Action.TASK_UPDATE: task_policies.can_update_task,
-    Action.TASK_DELETE: task_policies.can_delete_task,
-    Action.TASK_COMPLETE: task_policies.can_complete_task,
-}
+# Loaded ONCE when the app starts. A bad file stops the app right here
+# with a clear PolicyConfigError, instead of failing later on a request.
+POLICIES: dict[Action, list[Rule]] = load_policies(settings.POLICY_FILE or None)
+
+
+def _is_empty(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def evaluate_rules(rules: list[Rule], user: User, resource: Any) -> Decision:
+    """Check the rules one by one. The first rule that fails decides the answer."""
+    for rule in rules:
+        if rule.any_of:
+            passed = any(CONDITIONS[name](user, resource) for name in rule.any_of)
+            message = rule.deny_message
+        else:  # required_fields rule
+            missing = [field for field in rule.required_fields if _is_empty(getattr(resource, field, None))]
+            passed = not missing
+            message = rule.deny_message.replace("{missing}", ", ".join(missing))
+
+        if not passed:
+            return deny_business_rule(message) if rule.is_business_rule else deny(message)
+    return allow()
 
 
 def check(user: User, action: Action, resource: Any) -> Decision:
     """Ask the policy and return its Decision (never raises for a denial).
     Useful when we only want a yes/no, e.g. to tell the frontend which
     buttons to show."""
-    policy = POLICIES.get(action)
-    if policy is None:
+    rules = POLICIES.get(action)
+    if not rules:
         # Safety: an action with no rule is DENIED, never silently allowed.
         logger.error("No policy registered for action %s", action)
         return Decision(allowed=False, reason="Action is not permitted")
-    return policy(user, resource)
+    return evaluate_rules(rules, user, resource)
 
 
 def can(user: User, action: Action, resource: Any) -> bool:

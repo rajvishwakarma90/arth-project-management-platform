@@ -1,0 +1,33 @@
+{
+  "project:view": [
+    { "any_of": ["is_project_member"], "deny": "Only project members can view this project" }
+  ],
+  "project:update": [
+    { "any_of": ["is_project_owner"], "deny": "Only the project owner can update this project" }
+  ],
+  "project:delete": [
+    { "any_of": ["is_project_owner"], "deny": "Only the project owner can delete this project" }
+  ],
+  "project:manage_members": [
+    { "any_of": ["is_project_owner"], "deny": "Only the project owner can add or remove members" }
+  ],
+
+  "task:create": [
+    { "any_of": ["is_project_member"], "deny": "Only project members can create tasks in this project" }
+  ],
+  "task:view": [
+    { "any_of": ["is_project_member"], "deny": "Only project members can view this task" }
+  ],
+  "task:update": [
+    { "any_of": ["is_task_creator", "is_task_assignee"], "deny": "Only the task creator or the assignee can update this task" }
+  ],
+  "task:delete": [
+    { "any_of": ["is_project_owner"], "deny": "Only the project owner can delete tasks" },
+    { "any_of": ["task_is_todo"], "deny": "Only tasks with status 'Todo' can be deleted" }
+  ],
+  "task:complete": [
+    { "any_of": ["is_task_creator", "is_task_assignee"], "deny": "Only the task creator or the assignee can update this task" },
+    { "any_of": ["task_has_assignee"], "deny": "A task must have an assignee before it can be completed", "error": "business_rule" },
+    { "required_fields": ["title", "description"], "deny": "Task cannot be completed. Missing required information: {missing}", "error": "business_rule" }
+  ]
+}

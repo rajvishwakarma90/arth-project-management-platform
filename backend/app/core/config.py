@@ -36,6 +36,11 @@ class Settings(BaseSettings):
 
     LOG_LEVEL: str = "INFO"
 
+    # ---- Access rules (PBAC) ----
+    # Path to the JSON file with the access rules.
+    # Empty -> use the built-in app/authorization/policies.json
+    POLICY_FILE: str = ""
+
     # ---- Email notifications (SMTP) ----
     # EMAIL_ENABLED=false -> emails are NOT sent, only saved in the
     # notifications table with status "skipped" (handy for local dev).
