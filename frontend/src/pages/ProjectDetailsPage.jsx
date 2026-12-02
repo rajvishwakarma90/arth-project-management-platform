@@ -10,6 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { membersApi, projectsApi, tasksApi } from "../api/endpoints";
 import Avatar from "../components/Avatar";
+import BackButton from "../components/BackButton";
 import Icon from "../components/Icon";
 import KanbanBoard from "../components/KanbanBoard";
 import ProjectForm from "../components/ProjectForm";
@@ -141,6 +142,9 @@ export default function ProjectDetailsPage() {
 
   return (
     <>
+      <div className="page-nav">
+        <BackButton fallback="/projects" />
+      </div>
       <div className="page-header project-header">
         <div className="project-title">
           <span className="project-icon large">{project.name[0]?.toUpperCase()}</span>

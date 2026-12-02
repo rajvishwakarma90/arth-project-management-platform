@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { membersApi, tasksApi } from "../api/endpoints";
 import Avatar from "../components/Avatar";
+import BackButton from "../components/BackButton";
 import Icon from "../components/Icon";
 import TaskForm from "../components/TaskForm";
 import { ErrorMessage, Modal, PriorityBadge, Skeleton, StatusBadge } from "../components/ui";
@@ -93,13 +94,16 @@ export default function TaskDetailsPage() {
 
   return (
     <>
-      <nav className="breadcrumb" aria-label="Breadcrumb">
-        <Link to="/projects">Projects</Link>
-        <Icon name="chevronRight" />
-        <Link to={`/projects/${task.project_id}`}>{task.project_name}</Link>
-        <Icon name="chevronRight" />
-        <span>Task #{task.id}</span>
-      </nav>
+      <div className="page-nav">
+        <BackButton fallback={`/projects/${task.project_id}`} />
+        <nav className="breadcrumb" aria-label="Breadcrumb">
+          <Link to="/projects">Projects</Link>
+          <Icon name="chevronRight" />
+          <Link to={`/projects/${task.project_id}`}>{task.project_name}</Link>
+          <Icon name="chevronRight" />
+          <span>Task #{task.id}</span>
+        </nav>
+      </div>
 
       <div className="page-header">
         <div>

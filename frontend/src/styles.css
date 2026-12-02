@@ -283,6 +283,17 @@ code {
 .breadcrumb a { color: var(--muted); }
 .breadcrumb a:hover { color: var(--text); }
 
+/* Row above a page title: [← Back]  Projects > Project > Task */
+.page-nav { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; flex-wrap: wrap; }
+.page-nav .breadcrumb { margin-bottom: 0; }
+.back-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border); background: var(--surface);
+  color: var(--text-2); font: inherit; font-size: 0.86rem; font-weight: 500; cursor: pointer;
+}
+.back-btn:hover { background: var(--surface-hover); color: var(--text); border-color: var(--border-strong); }
+
 /* ============================== STATES ============================== */
 .alert {
   display: flex; align-items: center; gap: 10px;
