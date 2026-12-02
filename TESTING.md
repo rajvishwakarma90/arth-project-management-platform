@@ -4,7 +4,7 @@ This project is tested at three levels:
 
 | Level | What it checks | Tool | Where |
 |-------|----------------|------|-------|
-| **Unit tests** | One function alone (e.g. a PBAC policy), with no server or database | pytest | `backend/tests/test_policies.py` |
+| **Unit tests** | One function alone (e.g. a PBAC policy), with no server or database | pytest | `backend/tests/test_policies.py`, `test_policy_config.py` |
 | **API tests** | Real HTTP requests to endpoints against a fresh in-memory database | pytest + FastAPI TestClient | `backend/tests/test_*.py` |
 | **Manual / Postman tests** | The running server, request by request | Postman / Postman CLI | `postman/` |
 
@@ -68,6 +68,26 @@ Users: **owner** (created the project), **member**, **assignee** (member the tas
 | B-15 | Task complete | outsider tries | 403 (permission checked before business rules) | ✅ |
 | B-16 | Engine | allowed action | authorize() returns quietly | ✅ |
 | B-17 | Engine | denied action | authorize() raises 403 | ✅ |
+
+### B2. Configurable policy file (unit tests: `test_policy_config.py`)
+
+The rules live in `backend/app/authorization/policies.json`. These tests prove the file is checked at startup and that editing it changes behaviour.
+
+| ID | Scenario | Steps | Expected | Status |
+|----|----------|-------|----------|--------|
+| B2-01 | Built-in file is valid | load `policies.json` | Loads; every action has rules | ✅ |
+| B2-02 | File does not exist | load a missing path | PolicyConfigError "not found" | ✅ |
+| B2-03 | File is not JSON | load `{ this is not json` | PolicyConfigError "not valid JSON" | ✅ |
+| B2-04 | Typo in a condition | `"is_projet_owner"` | PolicyConfigError "unknown condition" | ✅ |
+| B2-05 | Unknown action | add `"project:archive"` | PolicyConfigError "Unknown action" | ✅ |
+| B2-06 | Action forgotten | remove `"task:delete"` | PolicyConfigError "No rules defined for: task:delete" | ✅ |
+| B2-07 | Rule without message | remove `"deny"` | PolicyConfigError "'deny' message is required" | ✅ |
+| B2-08 | Task condition on a project action | `project:update` uses `is_task_creator` | PolicyConfigError "needs a task" | ✅ |
+| B2-09 | Unknown required field | `required_fields: ["title","colour"]` | PolicyConfigError "unknown task field" | ✅ |
+| B2-10 | Bad error type | `"error": "teapot"` | PolicyConfigError | ✅ |
+| B2-11 | Default rules | owner deletes an In Progress task | Denied: "Only tasks with status 'Todo' can be deleted" | ✅ |
+| B2-12 | Rule removed from JSON | drop the `task_is_todo` rule, same delete | Allowed (no code change) | ✅ |
+| B2-13 | Required field added in JSON | add `"due_date"` to `required_fields` | 422 "Missing required information: due_date" | ✅ |
 
 ### C. Projects (API tests: `test_projects.py`)
 
@@ -221,7 +241,7 @@ Result: **18 passed, 0 failed, 0 JavaScript errors**
 
 pytest:
 ```
-105 passed in ~6s
+118 passed in ~6s
 ```
 
 Postman CLI (against the running server):

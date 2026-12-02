@@ -75,7 +75,7 @@ All access is controlled by a **centralized Policy-Based Access Control (PBAC)**
 **Quality**
 - Centralized error handling with one response format: `{ success, message, data }`
 - Request logging, input validation, database constraints
-- **105 automated backend tests**, a Postman collection (48 requests), and an end-to-end browser test
+- **118 automated backend tests**, a Postman collection (48 requests), and an end-to-end browser test
 - One-command Docker setup and GitHub Actions CI
 
 ---
@@ -242,7 +242,8 @@ The same user can edit one task and be refused on another, because the decision 
 service code:   authorize(current_user, Action.TASK_DELETE, task)
                          │
                          ▼
-policy_engine.py   POLICIES[Action.TASK_DELETE]  ──►  task_policies.can_delete_task(user, task)
+policy_engine.py   POLICIES[Action.TASK_DELETE]  ──►  rules loaded from policies.json
+                                                      (every rule must pass, in order)
                                                               │
                                                               ▼
                                                  Decision(allowed, reason, is_business_rule)
@@ -256,14 +257,17 @@ policy_engine.py   POLICIES[Action.TASK_DELETE]  ──►  task_policies.can_de
 |------|---------|
 | `authorization/actions.py` | `Action` enum: every action in the system, e.g. `task:delete` |
 | `authorization/decision.py` | `Decision` result + helpers `allow()`, `deny()`, `deny_business_rule()` |
-| `authorization/project_policies.py` | Project rules (pure functions, no HTTP, no DB writes) |
-| `authorization/task_policies.py` | Task rules |
-| `authorization/policy_engine.py` | `authorize()`, `can()`, `check()`, and the action → policy registry |
+| `authorization/policies.json` | **The rules themselves**, as configuration (edit this to change who may do what) |
+| `authorization/conditions.py` | Named yes/no checks the rules use: `is_project_owner`, `is_project_member`, `is_task_creator`, `is_task_assignee`, `task_is_todo`, `task_has_assignee` |
+| `authorization/policy_loader.py` | Reads `policies.json` and **validates** it at startup |
+| `authorization/policy_engine.py` | `authorize()`, `can()`, `check()`: evaluates the loaded rules |
 
 Key properties:
 - **Centralized**: no route or service writes `if project.owner_id == user.id` itself
-- **Deny by default**: an action without a registered policy is denied
-- **Pure policy functions**: easy to unit-test (17 tests with no database)
+- **Configurable**: rules live in a JSON file (assignment bonus), not in Python code
+- **Deny by default**: an action without rules is denied
+- **Fail fast**: a typo in the policy file (unknown action, unknown condition, missing message…) stops the app at startup with a clear error, instead of silently allowing or denying people
+- **Pure conditions**: easy to unit-test (17 policy tests + 13 policy-file tests, no database)
 - **Every denial is logged** with user, action, resource and reason
 - **The frontend gets the same answers**: `can()` computes `task.permissions` for the UI
 
@@ -282,6 +286,30 @@ Key properties:
 | + | View task | user is a **project member** | 403 |
 
 **403 vs 422:** 403 means *"you are not allowed"*. 422 means *"you are allowed, but the task isn't ready"* (e.g. no assignee). Permission is always checked **before** the business rule.
+
+### Changing a rule (configurable policies)
+Every action has a list of rules in [`backend/app/authorization/policies.json`](backend/app/authorization/policies.json). **All** rules must pass, in order; the first one that fails gives the error message.
+
+```json
+"task:delete": [
+  { "any_of": ["is_project_owner"], "deny": "Only the project owner can delete tasks" },
+  { "any_of": ["task_is_todo"],     "deny": "Only tasks with status 'Todo' can be deleted" }
+],
+"task:complete": [
+  { "any_of": ["is_task_creator", "is_task_assignee"], "deny": "Only the task creator or the assignee can update this task" },
+  { "any_of": ["task_has_assignee"], "deny": "A task must have an assignee before it can be completed", "error": "business_rule" },
+  { "required_fields": ["title", "description"], "deny": "Task cannot be completed. Missing required information: {missing}", "error": "business_rule" }
+]
+```
+
+| Key | Meaning |
+|-----|---------|
+| `any_of` | Passes if **at least one** of the named conditions is true (OR) |
+| `required_fields` | Passes if these task fields are filled; `{missing}` in the message lists the empty ones |
+| `deny` | Message returned when the rule fails |
+| `error` | `forbidden` → 403 (default) or `business_rule` → 422 |
+
+Examples: remove the `task_is_todo` rule and owners can delete tasks in any status; add `"due_date"` to `required_fields` and completed tasks must have a due date. **No Python change is needed**, just restart the backend. To use a different file, set `POLICY_FILE=/path/to/policies.json`.
 
 ---
 
@@ -388,14 +416,14 @@ Details and the full test-case tables are in **[TESTING.md](TESTING.md)**.
 
 | Type | Tool | Count | Command |
 |------|------|-------|---------|
-| Unit tests (PBAC policies, notification logic, seed) | pytest | 26 | `python -m pytest tests/test_policies.py tests/test_notifications.py tests/test_seed.py` |
+| Unit tests (PBAC policies, policy file, notification logic, seed) | pytest | 39 | `python -m pytest tests/test_policies.py tests/test_policy_config.py tests/test_notifications.py tests/test_seed.py` |
 | API tests (auth, projects, members, tasks, dashboard, notifications) | pytest + TestClient | 79 | `python -m pytest` |
 | Postman collection | Postman / Postman CLI | 48 requests, 63 assertions | `postman collection run postman/ARTH-PM.postman_collection.json -e postman/ARTH-PM.local.postman_environment.json` |
 | End-to-end UI (incl. Kanban drag & drop) | headless Chrome (no extra packages) | 18 steps | `cd frontend && npm run test:e2e` |
 
 ```bash
 cd backend
-python -m pytest          # 105 passed in ~6 s
+python -m pytest          # 118 passed in ~6 s
 ```
 
 - Every API test runs against a fresh **in-memory database**, so tests are independent and never touch real data
@@ -417,6 +445,7 @@ Secrets are **never** in the code. They come from environment variables or a `.e
 | `BCRYPT_ROUNDS` | `12` | Password hashing cost |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated frontend URLs |
 | `LOG_LEVEL` | `INFO` | Logging level |
+| `POLICY_FILE` | empty (built-in `policies.json`) | Path to a custom access-rules file |
 | `EMAIL_ENABLED` | `false` (local) / `true` (Docker) | Send emails, or just record them |
 | `SMTP_HOST` / `SMTP_PORT` | `localhost` / `1025` | Mail server (`mailpit` in Docker) |
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | empty | Mail server login, if needed |
@@ -469,7 +498,7 @@ In Docker, `upgrade head` runs automatically when the backend container starts.
 
 | Decision | Why | Trade-off |
 |----------|-----|-----------|
-| **Policies as Python functions** in a registry | Readable, type-checked, unit-testable, fast | Changing a rule needs a deploy (a YAML/DB policy store would allow runtime changes, but adds complexity) |
+| **Rules in a JSON file + named Python conditions** | Rules can be changed without code; the file is validated at startup; conditions stay small and unit-testable. JSON needs no extra library (YAML would) | Rules are read at startup, so a change needs a restart (a DB policy store would allow live changes, but adds complexity). New *kinds* of conditions still need a small Python function |
 | **Stateless JWT + revocation table** | Simple horizontal scaling; real logout | One DB lookup per request; expired rows could be cleaned up by a scheduled job |
 | **No refresh tokens** | Keeps the scope small | Users log in again after 60 minutes |
 | **Emails via BackgroundTasks** (not Celery/Redis) | No extra infrastructure; the API stays fast | A crash between response and sending can leave a `pending` row (it stays visible in the table and could be retried by a job) |
