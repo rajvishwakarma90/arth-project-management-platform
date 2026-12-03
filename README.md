@@ -13,6 +13,16 @@ All access is controlled by a **centralized Policy-Based Access Control (PBAC)**
 | **DevOps** | Docker · Docker Compose · Nginx · GitHub Actions CI |
 | **Testing** | pytest (unit + API) · Postman / Postman CLI · headless-Chrome end-to-end test |
 
+**Why this stack**
+- **FastAPI**: request validation and Swagger docs come from the type hints, so the API docs never drift from the code; fast and simple to test with `TestClient`.
+- **SQLAlchemy 2.0 + Alembic**: typed models, the same code on PostgreSQL and SQLite, and every schema change is a versioned migration file.
+- **PostgreSQL**: real foreign keys, CHECK constraints and transactions for relational data (users, projects, members, tasks). SQLite is only for zero-setup local development; CI runs on PostgreSQL.
+- **Pydantic v2**: one place for input rules and response shapes, so sensitive fields (like `password_hash`) can never leak.
+- **JWT + bcrypt**: stateless login that scales, with a small revocation table for real logout.
+- **React 18 + Vite**: a fast dev server and small production build; Context API is enough for this app's shared state (no Redux needed).
+- **Plain CSS** instead of a UI library: fewer dependencies and full control over light / dark themes.
+- **Docker Compose + Nginx**: one command starts the database, API, frontend and a mail inbox; Nginx serves the React build and forwards `/api` to the backend.
+
 ---
 
 ## Table of contents
@@ -198,6 +208,7 @@ HTTP request
        ▼
 ┌──────────────┐  services/    - business logic, transactions
 │   Service    │──► authorization/ authorize(user, action, resource)   ◄── PBAC
+│              │──► activity_service (timeline entry, same transaction)
 └──────┬───────┘──► notification_service (emails after the response)
        ▼
 ┌──────────────┐  models/      - SQLAlchemy ORM (tables, relationships)
@@ -223,9 +234,12 @@ HTTP request
 src/
   api/          client.js (Axios + token / 401 interceptors), endpoints.js (all API calls)
   context/      AuthContext (logged-in user), FeedbackContext (toasts + confirm dialogs)
-  hooks/        useDebounce (search), useTaskList (filters + pagination), useTheme (light/dark)
-  components/   Layout (sidebar), KanbanBoard, TaskTable, TaskFilters, forms, Avatar, Icon, UI pieces
-  pages/        Login, Register, Dashboard, Projects, ProjectDetails, Tasks, TaskDetails, Notifications
+  hooks/        useDebounce (search), useTaskList (filters + pagination), useTheme (light/dark),
+                useUnreadCount (red badge in the sidebar)
+  components/   Layout (sidebar), KanbanBoard, TaskTable, TaskFilters, forms, Avatar, Icon, UI pieces,
+                DocumentsPanel (SOP / SOW links), ActivityFeed (timeline list)
+  pages/        Login, Register, Dashboard, Projects, ProjectDetails (Board / List / Activity tabs),
+                Tasks, TaskDetails, Notifications, Activity
 ```
 - **Protected routes**: unauthenticated users are redirected to `/login`
 - The Axios **request interceptor** adds `Authorization: Bearer <token>`, and the **response interceptor** logs out on `401`
@@ -472,6 +486,7 @@ Secrets are **never** in the code. They come from environment variables or a `.e
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `60` | Token lifetime |
 | `BCRYPT_ROUNDS` | `12` | Password hashing cost |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated frontend URLs |
+| `APP_NAME` | `ARTH Project Management Platform` | Title shown in Swagger (`/docs`) |
 | `LOG_LEVEL` | `INFO` | Logging level |
 | `POLICY_FILE` | empty (built-in `policies.json`) | Path to a custom access-rules file |
 | `EMAIL_ENABLED` | `false` (local) / `true` (Docker) | Send emails, or just record them |
@@ -479,6 +494,7 @@ Secrets are **never** in the code. They come from environment variables or a `.e
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | empty | Mail server login, if needed |
 | `SMTP_USE_TLS` | `false` | `true` for Gmail / real servers |
 | `SMTP_FROM` | `ARTH PM <no-reply@arth-pm.local>` | Sender address |
+| `SMTP_TIMEOUT_SECONDS` | `10` | Give up on a mail server that doesn't answer |
 | `DEADLINE_REMINDERS_ENABLED` | `true` | Run the "deadline approaching" reminder job |
 | `DEADLINE_REMINDER_DAYS` | `1` | Remind about tasks due within this many days (1 = today or tomorrow) |
 | `DEADLINE_CHECK_INTERVAL_MINUTES` | `60` | How often the job checks |
