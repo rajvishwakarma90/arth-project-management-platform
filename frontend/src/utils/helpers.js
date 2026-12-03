@@ -37,7 +37,7 @@ export function formatDate(value) {
   return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** "2026-12-01T10:00:00Z" -> "1 Dec 2026, 15:30" */
+/** "2026-12-01T15:10:00Z" -> "1 Dec 2026, 8:40 pm" (in the user's own timezone, 12-hour clock) */
 export function formatDateTime(value) {
   if (!value) return "-";
   const date = new Date(value);
@@ -45,8 +45,9 @@ export function formatDateTime(value) {
     day: "numeric",
     month: "short",
     year: "numeric",
-    hour: "2-digit",
+    hour: "numeric",   // "8", not "08"
     minute: "2-digit",
+    hour12: true,      // 8:40 pm instead of 20:40
   });
 }
 
