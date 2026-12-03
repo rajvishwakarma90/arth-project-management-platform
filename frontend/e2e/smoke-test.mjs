@@ -387,6 +387,36 @@ await step("Documents: a member sees the link but no add form or remove buttons"
   if (ownerControls) throw new Error("member can see owner-only document controls");
 });
 
+await step("Activity tab: the project timeline shows who did what, with a 12-hour time", async () => {
+  await goto(`${projectPath}?view=activity`);
+  await waitFor(hasText("Owner Smoke created the project"), "project created entry");
+  await waitFor(hasText("Owner Smoke added Teammate Smoke to the project"), "member added entry");
+  await waitFor(hasText('created task "Smoke test task" and assigned it to Teammate Smoke'), "task created entry");
+  await waitFor(hasText('moved "Smoke test task" from Todo to In Progress'), "status change entry");
+  const time = await evaluate(`document.querySelector(".activity-item .muted.small").innerText`);
+  if (!/\d{1,2}:\d{2} (am|pm)/i.test(time)) throw new Error(`time is not 12-hour: ${time}`);
+});
+
+await step("Activity page: a deleted project stays in a former member's feed", async () => {
+  // The owner creates a second project with the teammate in it, then deletes it (through the API)
+  const ownerToken = (await fetch(`${API}/api/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: owner.email, password: owner.password }),
+  }).then((r) => r.json())).data.access_token;
+  const auth = { "Content-Type": "application/json", Authorization: `Bearer ${ownerToken}` };
+  const temp = (await fetch(`${API}/api/projects`, {
+    method: "POST", headers: auth, body: JSON.stringify({ name: `Old project ${stamp}` }),
+  }).then((r) => r.json())).data;
+  await fetch(`${API}/api/projects/${temp.id}/members`, { method: "POST", headers: auth, body: JSON.stringify({ email: teammate.email }) });
+  await fetch(`${API}/api/projects/${temp.id}`, { method: "DELETE", headers: auth });
+
+  await click(".sidebar a[href='/activity']"); // the new sidebar link
+  await waitFor("location.pathname === '/activity'", "activity page");
+  await waitFor(hasText("Owner Smoke deleted the project"), "project deleted entry");
+  await waitFor(hasText(`Old project ${stamp} (deleted)`), "deleted project name kept");
+});
+
 // ---------------------------------------------------------------- report
 ws.close();
 chrome.kill();

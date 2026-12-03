@@ -4,7 +4,7 @@ This project is tested at three levels:
 
 | Level | What it checks | Tool | Where |
 |-------|----------------|------|-------|
-| **Unit tests** | One function alone (e.g. a PBAC policy), with no server or database | pytest | `backend/tests/test_policies.py`, `test_policy_config.py` |
+| **Unit tests** | One function alone (e.g. a PBAC policy), with no server or database | pytest | `backend/tests/test_policies.py`, `test_policy_config.py`, `test_reminders.py` |
 | **API tests** | Real HTTP requests to endpoints against a fresh in-memory database | pytest + FastAPI TestClient | `backend/tests/test_*.py` |
 | **Manual / Postman tests** | The running server, request by request | Postman / Postman CLI | `postman/` |
 
@@ -111,6 +111,7 @@ The rules live in `backend/app/authorization/policies.json`. These tests prove t
 | C-14 | Update with an empty body | PUT `{}` | 422 | Pass |
 | C-15 | Member deletes project | member → DELETE | 403 | Pass |
 | C-16 | Owner deletes project | DELETE → GET again | 200, then 404; its tasks are deleted too | Pass |
+| C-17 | Times are sent as UTC | create a project | `created_at` / `updated_at` end with `Z` (browser shows local time) | Pass |
 
 ### D. Project members (API tests: `test_members.py`)
 
@@ -150,6 +151,35 @@ The rules live in `backend/app/authorization/policies.json`. These tests prove t
 | D2-13 | Remove a missing link | DELETE /documents/9999 | 404 | Pass |
 | D2-14 | Remove through another project's URL | DELETE /projects/{other}/documents/{id} | 404, link still there | Pass |
 | D2-15 | Project deleted | DELETE /projects/{id} | its document links are deleted too (CASCADE) | Pass |
+
+### D3. Activity timeline / audit log (API tests: `test_activity.py`)
+
+Story: owner creates "Website" and adds member; member creates task "Login page" assigned to themself; outsider is not in the project.
+
+| ID | Scenario | Steps | Expected | Status |
+|----|----------|-------|----------|--------|
+| D3-01 | Project created + member added | GET /projects/{id}/activity | `member_added` (target "Member") then `project_created`, newest first, `created_at` ends with `Z` | Pass |
+| D3-02 | Task created | member creates an assigned task | `task_created`, target "Login page", details = assignee, `task_id` set | Pass |
+| D3-03 | Status changed | PATCH status → In Progress | `task_status_changed`, details "Todo -> In Progress" | Pass |
+| D3-04 | Assign / unassign | PUT assignee = owner, then null | `task_assigned` with "Owner", then with `null` | Pass |
+| D3-05 | Other edits | PUT priority = Low | no new entry (only the listed events are tracked) | Pass |
+| D3-06 | No real change | PATCH status to the same value | no new entry | Pass |
+| D3-07 | Task deleted | owner deletes the Todo task | `task_deleted` with the title kept; every entry about it now has `task_id` = null | Pass |
+| D3-08 | Member removed | owner removes member | `member_removed`, target "Member" | Pass |
+| D3-09 | Forbidden delete | owner deletes an In Progress task (403) | no entry written (same transaction) | Pass |
+| D3-10 | Refused completion | complete a task without assignee (422) | no entry written | Pass |
+| D3-11 | Member views timeline | member → GET | 200 | Pass |
+| D3-12 | Outsider views timeline | outsider → GET | 403 "Only project members can view this project's activity" | Pass |
+| D3-13 | Missing project | GET /projects/9999/activity | 404 | Pass |
+| D3-14 | No token | GET timeline / feed without token | 401 each | Pass |
+| D3-15 | Read-only | POST / DELETE on the timeline URL | 405 each | Pass |
+| D3-16 | Outsider's feed | GET /api/activity as outsider | empty | Pass |
+| D3-17 | New member's feed | member → GET /api/activity | only their own `member_added` (joined after "project created"); the project tab still shows both | Pass |
+| D3-18 | Removed member | removed, then owner creates task "Secret" | feed shows `member_removed` but not "Secret"; timeline now 403 | Pass |
+| D3-19 | Project deleted | owner deletes the project | owner's and member's feed start with `project_deleted`, `project_name` "Website", `project_id` null; outsider sees nothing; timeline 404 | Pass |
+| D3-20 | Feed only shows my projects | outsider creates "Private" | not in owner's feed, only in outsider's | Pass |
+| D3-21 | Pagination | 5 entries, `?page=2&limit=2` | total 5, total_pages 3, 2 items; `limit=101` → 422 | Pass |
+| B-20 | Policy `activity:view` (unit, `test_policies.py`) | owner / member / outsider | owner + member allowed, outsider denied | Pass |
 
 ### F. Tasks (API tests: `test_tasks.py`)
 
@@ -254,6 +284,7 @@ The job is called directly with a chosen "today" (the background timer is off in
 |----|----------|----------|--------|
 | H-01 | Run the seed twice | 3 users, 2 projects, 8 tasks; the second run adds nothing | Pass |
 | H-02 | Log in as alice@demo.com | 200; dashboard shows 1 project, 5 tasks, 1 overdue | Pass |
+| H-03 | Demo activity history | carol's feed has project created, member added, task created and status changed entries (19 in total) | Pass |
 
 ### I. End-to-end UI (`frontend/e2e/smoke-test.mjs`)
 
@@ -286,8 +317,10 @@ Run: `cd frontend && npm run test:e2e`
 | I-19 | Outsider opens the project link → 403 message; "Try again" shows the message again (no blank page) | Pass |
 | I-20 | Teammate sees the red badge with a number; opening an unread item lowers it by one; "Mark all as read" removes the badge and the highlights | Pass |
 | I-21 | Teammate (member) sees the document link but no add form and no remove buttons | Pass |
+| I-22 | Project **Activity** tab shows "created the project", "added Teammate Smoke", "created task ... and assigned it to ...", "moved ... from Todo to In Progress", with a 12-hour time | Pass |
+| I-23 | Owner creates and deletes a project the teammate is in; the teammate opens **Activity** from the sidebar and sees "deleted the project" with "(deleted)" after the name | Pass |
 
-Result: **24 passed, 0 failed, 0 JavaScript errors**
+Result: **26 passed, 0 failed, 0 JavaScript errors**
 
 ### J. Continuous integration
 
@@ -299,10 +332,10 @@ Result: **24 passed, 0 failed, 0 JavaScript errors**
 
 pytest:
 ```
-163 passed in ~10s
+187 passed in ~20s
 ```
 
 Postman CLI (against the running server):
 ```
-requests 57 executed, 0 failed · assertions 78 executed, 0 failed
+requests 63 executed, 0 failed · assertions 90 executed, 0 failed
 ```

@@ -1,6 +1,6 @@
 /*
  * One project: header with progress, its tasks as a KANBAN BOARD (default)
- * or a LIST, and the members panel.
+ * or a LIST, its ACTIVITY timeline, and the members panel.
  *
  * Buttons are shown only when the PBAC rules allow them
  * (project.is_owner / task.permissions from the API). The backend checks
@@ -8,7 +8,8 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { membersApi, projectsApi, tasksApi } from "../api/endpoints";
+import { activityApi, membersApi, projectsApi, tasksApi } from "../api/endpoints";
+import ActivityFeed from "../components/ActivityFeed";
 import Avatar from "../components/Avatar";
 import BackButton from "../components/BackButton";
 import DocumentsPanel from "../components/DocumentsPanel";
@@ -29,7 +30,8 @@ export default function ProjectDetailsPage() {
   const navigate = useNavigate();
   const { toast, confirm } = useFeedback();
   const [searchParams, setSearchParams] = useSearchParams();
-  const view = searchParams.get("view") === "list" ? "list" : "board";
+  const requestedView = searchParams.get("view");
+  const view = ["list", "activity"].includes(requestedView) ? requestedView : "board";
 
   const [project, setProject] = useState(null);
   const [members, setMembers] = useState([]);
@@ -89,6 +91,9 @@ export default function ProjectDetailsPage() {
     loadBoard();
     list.reload();
   }
+
+  // ---- ACTIVITY tab: one page of this project's timeline ----
+  const fetchActivity = useCallback((params) => activityApi.listForProject(projectId, params), [projectId]);
 
   // ---- drag & drop on the board ----
   async function handleMove(task, newStatus) {
@@ -205,6 +210,10 @@ export default function ProjectDetailsPage() {
                 onClick={() => setSearchParams({ view: "list" })}>
                 <Icon name="list" /> List
               </button>
+              <button role="tab" aria-selected={view === "activity"} className={view === "activity" ? "active" : ""}
+                onClick={() => setSearchParams({ view: "activity" })}>
+                <Icon name="activity" /> Activity
+              </button>
             </div>
             {view === "board" && (
               <TaskFilters
@@ -216,7 +225,11 @@ export default function ProjectDetailsPage() {
             )}
           </div>
 
-          {view === "board" ? (
+          {view === "activity" ? (
+            <div className="card">
+              <ActivityFeed fetchPage={fetchActivity} emptyText="Project events will appear here." />
+            </div>
+          ) : view === "board" ? (
             boardLoading ? (
               <Skeleton rows={2} height={120} />
             ) : boardTasks.length === 0 && !boardFilters.search && !boardFilters.priority ? (

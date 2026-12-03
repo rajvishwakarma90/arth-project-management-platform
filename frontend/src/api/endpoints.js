@@ -46,6 +46,12 @@ export const documentsApi = {
   remove: (projectId, documentId) => api.delete(`/api/projects/${projectId}/documents/${documentId}`).then(unwrap),
 };
 
+// Activity log - read only (entries are written by the backend itself)
+export const activityApi = {
+  listForProject: (projectId, params) => api.get(`/api/projects/${projectId}/activity`, { params }).then(unwrap),
+  listMine: (params) => api.get("/api/activity", { params }).then(unwrap),
+};
+
 export const dashboardApi = {
   stats: () => api.get("/api/dashboard/stats").then(unwrap),
 };

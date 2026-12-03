@@ -15,9 +15,10 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.authorization import Action, authorize
 from app.core.exceptions import NotFoundError
-from app.models import Project, ProjectMember, TaskStatus, User
+from app.models import ActivityAction, Project, ProjectMember, TaskStatus, User
 from app.schemas.common import PaginatedData
 from app.schemas.project import ProjectCreate, ProjectResponse, ProjectUpdate, UserSummary
+from app.services.activity_service import log_activity
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +61,7 @@ def create_project(db: Session, current_user: User, data: ProjectCreate) -> Proj
     project.members.append(ProjectMember(user_id=current_user.id))
 
     db.add(project)
+    log_activity(db, ActivityAction.PROJECT_CREATED, actor=current_user, project=project)
     db.commit()
     db.refresh(project)
     logger.info("Project created: id=%s by user=%s", project.id, current_user.id)
@@ -129,7 +131,12 @@ def delete_project(db: Session, current_user: User, project_id: int) -> None:
     project = get_project_or_404(db, project_id)
     authorize(current_user, Action.PROJECT_DELETE, project)
 
+    # Log it FIRST, while we still know the members: they all stay viewers
+    # of this entry, so they still see "project deleted" in their feed.
+    log_activity(db, ActivityAction.PROJECT_DELETED, actor=current_user, project=project)
+
     # Members and tasks are removed too (ON DELETE CASCADE in the database).
+    # The log entries stay; their project_id becomes empty (SET NULL).
     db.delete(project)
     db.commit()
     logger.info("Project deleted: id=%s by user=%s", project_id, current_user.id)

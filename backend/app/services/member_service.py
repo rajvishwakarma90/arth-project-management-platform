@@ -17,8 +17,9 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.authorization import Action, authorize
 from app.core.exceptions import BusinessRuleError, ConflictError, NotFoundError
-from app.models import ProjectMember, Task, User
+from app.models import ActivityAction, ProjectMember, Task, User
 from app.schemas.member import AddMemberRequest, MemberResponse
+from app.services.activity_service import log_activity
 from app.services.auth_service import get_user_by_email
 from app.services.notification_service import notify_member_added
 from app.services.project_service import get_project_or_404
@@ -80,6 +81,8 @@ def add_member(
     # "You were added to project X" - saved in the SAME transaction as the
     # membership, so we never have one without the other.
     notification_ids = notify_member_added(db, project, user, current_user)
+    # Logged after the membership row, so the new member sees their own "added" entry
+    log_activity(db, ActivityAction.MEMBER_ADDED, actor=current_user, project=project, target_name=user.name)
     db.commit()
     db.refresh(member)
     logger.info("User %s added to project %s by user %s", user.id, project_id, current_user.id)
@@ -97,6 +100,12 @@ def remove_member(db: Session, current_user: User, project_id: int, user_id: int
     if member is None:
         raise NotFoundError("This user is not a member of the project")
 
+    # Logged BEFORE the membership is deleted, so the removed person is
+    # still a viewer and can see why they lost access.
+    removed_user = db.get(User, user_id)
+    log_activity(db, ActivityAction.MEMBER_REMOVED, actor=current_user, project=project,
+                 target_name=removed_user.name)
+
     # Unassign this person's tasks in THIS project (other projects untouched)
     db.execute(
         update(Task)
@@ -104,5 +113,5 @@ def remove_member(db: Session, current_user: User, project_id: int, user_id: int
         .values(assignee_id=None)
     )
     db.delete(member)
-    db.commit()  # both changes saved together (one transaction)
+    db.commit()  # all changes saved together (one transaction)
     logger.info("User %s removed from project %s by user %s", user_id, project_id, current_user.id)

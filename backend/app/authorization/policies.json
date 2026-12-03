@@ -36,5 +36,9 @@
   ],
   "document:manage": [
     { "any_of": ["is_project_owner"], "deny": "Only the project owner can add or remove documents" }
+  ],
+
+  "activity:view": [
+    { "any_of": ["is_project_member"], "deny": "Only project members can view this project's activity" }
   ]
 }

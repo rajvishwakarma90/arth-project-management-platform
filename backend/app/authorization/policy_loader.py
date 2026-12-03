@@ -47,6 +47,7 @@ PROJECT_RESOURCE_ACTIONS = {
     Action.TASK_CREATE,
     Action.DOCUMENT_VIEW,
     Action.DOCUMENT_MANAGE,
+    Action.ACTIVITY_VIEW,
 }
 
 

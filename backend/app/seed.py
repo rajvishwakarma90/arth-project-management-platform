@@ -20,7 +20,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
-from app.models import Project, ProjectMember, Task, TaskPriority, TaskStatus, User
+from app.models import ActivityAction, Project, ProjectMember, Task, TaskPriority, TaskStatus, User
+from app.services.activity_service import log_activity
 
 DEMO_PASSWORD = "Password123"
 
@@ -54,7 +55,7 @@ def seed(db: Session) -> bool:
             due_date=today + timedelta(days=due_in_days) if due_in_days is not None else None,
         )
 
-    db.add_all([
+    tasks = [
         task(website, "Design new homepage", "Hero section, features grid and footer", alice, carol,
              TaskStatus.COMPLETED, TaskPriority.HIGH, -3),
         task(website, "Build pricing page", "Three plans with monthly / yearly toggle", alice, bob,
@@ -71,9 +72,39 @@ def seed(db: Session) -> bool:
              TaskStatus.TODO, TaskPriority.MEDIUM, 14),
         task(mobile, "App icon", "Final icon in all required sizes", carol, carol,
              TaskStatus.COMPLETED, TaskPriority.LOW, -5),
-    ])
+    ]
+    db.add_all(tasks)
+    db.flush()
+
+    _write_history(db, [website, mobile], tasks, {u.id: u for u in (alice, bob, carol)})
     db.commit()
     return True
+
+
+def _write_history(db: Session, projects: list[Project], tasks: list[Task], users: dict[int, User]) -> None:
+    """Fill the activity timeline the same way real actions would have."""
+    for project in projects:
+        owner = users[project.owner_id]
+        log_activity(db, ActivityAction.PROJECT_CREATED, actor=owner, project=project)
+        for member in project.members:
+            if member.user_id != owner.id:
+                log_activity(db, ActivityAction.MEMBER_ADDED, actor=owner, project=project,
+                             target_name=users[member.user_id].name)
+
+    for t in tasks:
+        project = next(p for p in projects if p.id == t.project_id)
+        creator = users[t.created_by]
+        assignee = users.get(t.assignee_id)
+        log_activity(db, ActivityAction.TASK_CREATED, actor=creator, project=project, task=t,
+                     target_name=t.title, details=assignee.name if assignee else None)
+        # Tasks that are already further along: record how they got there
+        mover = assignee or creator
+        if t.status in (TaskStatus.IN_PROGRESS, TaskStatus.COMPLETED):
+            log_activity(db, ActivityAction.TASK_STATUS_CHANGED, actor=mover, project=project, task=t,
+                         target_name=t.title, details="Todo -> In Progress")
+        if t.status == TaskStatus.COMPLETED:
+            log_activity(db, ActivityAction.TASK_STATUS_CHANGED, actor=mover, project=project, task=t,
+                         target_name=t.title, details="In Progress -> Completed")
 
 
 if __name__ == "__main__":

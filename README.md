@@ -44,6 +44,7 @@ All access is controlled by a **centralized Policy-Based Access Control (PBAC)**
 **Projects and members**
 - Create / view / update / delete projects; the creator becomes the **owner** and first **member**
 - Owner adds members **by email** and can remove them (the owner can't be removed)
+- **Activity timeline** (assignment bonus "Activity Timeline" + "Audit Logging"): every project has an **Activity** tab listing who did what and when (project created, member added / removed, task created, assigned, status changed, task deleted). The **Activity** page in the sidebar shows your feed across projects, and keeps entries of deleted projects. Read-only: nobody can edit or delete history
 - **Project documents**: the owner attaches links to the project's **SOP**, **SOW** or other files (e.g. Google Drive); every member sees them on the project page. Only `https://` links are accepted
 - Project list with **search** and **pagination**
 
@@ -55,7 +56,7 @@ All access is controlled by a **centralized Policy-Based Access Control (PBAC)**
 - Every task tells the frontend what the current user may do (`can_update`, `can_delete`, `can_complete`)
 
 **Kanban board (Jira / Trello style)**
-- Each project opens as a board with **Todo / In Progress / Completed** columns, plus a **List** view toggle
+- Each project opens as a board with **Todo / In Progress / Completed** columns, plus **List** and **Activity** tabs
 - **Drag & drop** a card to change its status, using the browser's native drag & drop API (no library)
 - PBAC in the UI: cards you can't update show a lock icon. If a move breaks a rule (e.g. completing without a description), the server's 422 message is shown and the card jumps back.
 
@@ -78,7 +79,7 @@ All access is controlled by a **centralized Policy-Based Access Control (PBAC)**
 **Quality**
 - Centralized error handling with one response format: `{ success, message, data }`
 - Request logging, input validation, database constraints
-- **163 automated backend tests**, a Postman collection (57 requests), and an end-to-end browser test
+- **187 automated backend tests**, a Postman collection (63 requests), and an end-to-end browser test (26 steps)
 - One-command Docker setup and GitHub Actions CI
 
 ---
@@ -270,7 +271,7 @@ Key properties:
 - **Configurable**: rules live in a JSON file (assignment bonus), not in Python code
 - **Deny by default**: an action without rules is denied
 - **Fail fast**: a typo in the policy file (unknown action, unknown condition, missing message…) stops the app at startup with a clear error, instead of silently allowing or denying people
-- **Pure conditions**: easy to unit-test (19 policy tests + 13 policy-file tests, no database)
+- **Pure conditions**: easy to unit-test (20 policy tests + 13 policy-file tests, no database)
 - **Every denial is logged** with user, action, resource and reason
 - **The frontend gets the same answers**: `can()` computes `task.permissions` for the UI
 
@@ -289,6 +290,7 @@ Key properties:
 | + | View task | user is a **project member** | 403 |
 | + | View document links | user is a **project member** | 403 |
 | + | Add / remove document links | user is the **project owner** | 403 |
+| + | View project activity timeline | user is a **project member** | 403 |
 
 **403 vs 422:** 403 means *"you are not allowed"*. 422 means *"you are allowed, but the task isn't ready"* (e.g. no assignee). Permission is always checked **before** the business rule.
 
@@ -350,8 +352,12 @@ Examples: remove the `task_is_todo` rule and owners can delete tasks in any stat
        ├── notifications:  id, user_id FK, task_id FK (SET NULL), project_id FK (SET NULL),
        │                   event_type, recipient_email, subject, body, status, error,
        │                   created_at, sent_at, read_at (empty = unread)
-       └── project_documents: id, project_id FK (CASCADE), title, url (https only),
+       ├── project_documents: id, project_id FK (CASCADE), title, url (https only),
                               doc_type CHECK ('SOP' | 'SOW' | 'Other'), added_by FK (SET NULL), created_at
+       ├── activity_logs:  id, action, project_id FK (SET NULL), project_name, actor_id FK (SET NULL),
+       │                   actor_name, task_id FK (SET NULL), target_name, details, created_at
+       └── activity_log_viewers: activity_id FK (CASCADE) + user_id FK (CASCADE) = PK
+                           (who may see an entry: the project's members at the moment it happened)
 
    tasks also has due_reminder_sent_for (the due date a "deadline approaching" email was sent for)
 ```
@@ -361,7 +367,8 @@ Design notes:
 - Deleting a project **cascades** to its members and tasks; deleting a user **unassigns** their tasks (`SET NULL`)
 - Status and priority are stored as text with **CHECK constraints**, which works the same on PostgreSQL and SQLite and is readable in raw SQL
 - **Indexes** on every foreign key and on `status`, `priority` and `email`: the columns used for filtering and joins
-- Timestamps are timezone-aware and set by the database (`server_default=now()`)
+- Timestamps are timezone-aware and set by the database (`server_default=now()`). They are stored in UTC and the API always sends them with a `Z` (UTC) marker, so the browser shows them in the user's own timezone
+- **Activity entries copy the names** (project, task, member) at the moment of the event, so history still reads correctly after a delete; the links to the deleted rows become `NULL`
 
 ---
 
@@ -385,6 +392,8 @@ Full documentation, with request/response examples and every error code, is in *
 | GET | `/api/tasks?search=&status=&priority=&project_id=&assigned_to_me=&sort_by=&order=&page=&limit=` | logged in |
 | GET / PUT / DELETE | `/api/tasks/{id}` | member / creator or assignee / owner + Todo |
 | PATCH | `/api/tasks/{id}/status` | creator or assignee (+ completion rule) |
+| GET | `/api/projects/{id}/activity?page=&limit=` | member (read-only) |
+| GET | `/api/activity?page=&limit=` | logged in (own feed only) |
 | GET | `/api/dashboard/stats` | logged in |
 | GET | `/api/notifications` | logged in |
 | GET | `/api/notifications/unread-count` | logged in (own only) |
@@ -435,14 +444,14 @@ Details and the full test-case tables are in **[TESTING.md](TESTING.md)**.
 
 | Type | Tool | Count | Command |
 |------|------|-------|---------|
-| Unit tests (PBAC policies, policy file, notification logic, seed) | pytest | 39 | `python -m pytest tests/test_policies.py tests/test_policy_config.py tests/test_notifications.py tests/test_seed.py` |
-| API tests (auth, projects, members, tasks, dashboard, notifications) | pytest + TestClient | 79 | `python -m pytest` |
-| Postman collection | Postman / Postman CLI | 57 requests, 78 assertions | `postman collection run postman/ARTH-PM.postman_collection.json -e postman/ARTH-PM.local.postman_environment.json` |
-| End-to-end UI (incl. Kanban drag & drop) | headless Chrome (no extra packages) | 24 steps | `cd frontend && npm run test:e2e` |
+| Unit / job tests (PBAC policies, policy file, notification logic, reminder job, seed) | pytest | 55 | `python -m pytest tests/test_policies.py tests/test_policy_config.py tests/test_reminders.py tests/test_seed.py` |
+| API tests (auth, projects, members, tasks, documents, activity, dashboard, notifications) | pytest + TestClient | 132 | `python -m pytest` |
+| Postman collection | Postman / Postman CLI | 63 requests, 90 assertions | `postman collection run postman/ARTH-PM.postman_collection.json -e postman/ARTH-PM.local.postman_environment.json` |
+| End-to-end UI (incl. Kanban drag & drop) | headless Chrome (no extra packages) | 26 steps | `cd frontend && npm run test:e2e` |
 
 ```bash
 cd backend
-python -m pytest          # 163 passed in ~10 s
+python -m pytest          # 187 passed in ~20 s
 ```
 
 - Every API test runs against a fresh **in-memory database**, so tests are independent and never touch real data
@@ -490,6 +499,7 @@ The schema is managed by **Alembic** (`backend/alembic/versions/`):
 | `add_due_reminder_sent_for_to_tasks` | `tasks.due_reminder_sent_for`: the due date a deadline reminder was already sent for |
 | `add_read_at_to_notifications_for_unread_badge` | `notifications.read_at`: when the user opened it (empty = unread) |
 | `add_project_documents_table_for_sop_sow_links` | `project_documents` table (SOP / SOW / Other links, CASCADE with the project) |
+| `add_activity_logs_and_activity_log_viewers` | `activity_logs` (the timeline / audit history) and `activity_log_viewers` (who may see each entry) |
 
 ```bash
 cd backend
@@ -518,6 +528,7 @@ In Docker, `upgrade head` runs automatically when the backend container starts.
 12. Dashboard numbers cover the projects the user is a **member** of.
 13. Emails go to the people involved in the task, never to the person who performed the action.
 14. **Project documents are links, not uploaded files.** Teams already keep SOPs and SOWs in Google Drive / Docs, so we store the link (https only). Who can open the file is decided by the file's own sharing settings, not by this app.
+15. **The activity timeline tracks the events the assignment lists** (project created, member added, task created, task assigned, task status changed) **plus deletions and member removal** (audit logging). Other edits (title, priority, due date) are not logged, to keep the timeline readable. The project tab shows the full history to current members; the personal feed shows only what happened while you were a member, so a removed member sees their removal but nothing after it, and former members still see "project deleted".
 
 ---
 
@@ -534,9 +545,11 @@ In Docker, `upgrade head` runs automatically when the backend container starts.
 | **Offset pagination** | Simple, supports "page X of Y" | Deep pages get slower on huge tables (cursor pagination would fix that) |
 | **Plain CSS** instead of a UI library | No extra dependencies; full control | More CSS to write by hand |
 | **Document links instead of file uploads** (lighter version of the "File Attachments" bonus) | No file storage, size limits or virus scanning; teams already share SOPs/SOWs in Drive | The app can't control who opens the file (Drive sharing does), and a link can break if the file is moved |
+| **Activity viewers stored at write time** (one `activity_log_viewers` row per member) | Former members still see "project deleted"; a removed member never sees later events; the feed is a simple indexed join | More rows (events x members); fine for small teams, a very large project would prefer a different feed design |
+| **Activity names copied into each entry** | History survives deletes and renames stay historical | A renamed project shows its old name on old entries |
 | **Nginx proxies `/api`** to the backend | One origin for the browser, no CORS issues in production | One more hop |
 
-**Possible next steps:** refresh tokens, task comments and activity history, project roles/invitations, rate limiting, retrying failed emails, cursor pagination, more frontend unit tests.
+**Possible next steps:** refresh tokens, task comments, project roles/invitations, rate limiting, retrying failed emails, cursor pagination, more frontend unit tests.
 
 ---
 

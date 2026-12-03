@@ -27,3 +27,15 @@ def test_demo_user_can_log_in_and_sees_data(client, db_session):
     assert stats["total_projects"] == 1        # Alice is only in Website Redesign
     assert stats["total_tasks"] == 5
     assert stats["overdue_tasks"] == 1        # "Fix broken links"
+
+
+def test_seed_writes_an_activity_history(client, db_session):
+    seed(db_session)
+    login = client.post("/api/auth/login", json={"email": "carol@demo.com", "password": DEMO_PASSWORD})
+    headers = {"Authorization": f"Bearer {login.json()['data']['access_token']}"}
+
+    feed = client.get("/api/activity?limit=100", headers=headers).json()["data"]
+    actions = {item["action"] for item in feed["items"]}
+    # Carol is in both projects, so she sees every kind of seeded event
+    assert {"project_created", "member_added", "task_created", "task_status_changed"} <= actions
+    assert feed["total"] == 2 + 3 + 8 + 2 + 2 * 2  # projects + members added + tasks + 2 in progress + 2 completed

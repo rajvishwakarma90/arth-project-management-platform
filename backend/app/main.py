@@ -17,7 +17,7 @@ from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import setup_logging
 from app.database.connection import engine
-from app.routers import auth, dashboard, documents, members, notifications, projects, tasks
+from app.routers import activity, auth, dashboard, documents, members, notifications, projects, tasks
 from app.services.reminder_service import run_reminder_loop
 
 setup_logging(settings.LOG_LEVEL)
@@ -84,6 +84,7 @@ app.include_router(auth.router)
 app.include_router(projects.router)
 app.include_router(members.router)
 app.include_router(documents.router)
+app.include_router(activity.router)
 app.include_router(tasks.router)
 app.include_router(dashboard.router)
 app.include_router(notifications.router)

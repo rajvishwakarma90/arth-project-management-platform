@@ -259,6 +259,67 @@ Errors: `401` · `403` not the owner · `404` project not found / "Document not 
 
 ---
 
+## 4c. Activity Timeline (read-only)
+
+A history of what happened in each project (assignment bonus "Activity Timeline" + "Audit Logging"). Entries are written by the server **in the same transaction** as the action itself, so a failed or forbidden action never leaves an entry. There is **no endpoint to create, change or delete** an entry (`POST` / `PUT` / `DELETE` return `405`).
+
+| Method | Endpoint | Who may call it |
+|--------|----------|-----------------|
+| GET | `/api/projects/{id}/activity?page=1&limit=20` | project **members** (`activity:view`) |
+| GET | `/api/activity?page=1&limit=20` | logged in - your own feed |
+
+**Tracked events** (`action`):
+
+| action | When | `target_name` | `details` |
+|--------|------|---------------|-----------|
+| `project_created` | project created | - | - |
+| `project_deleted` | project deleted | - | - |
+| `member_added` | owner adds a member | member's name | - |
+| `member_removed` | owner removes a member | member's name | - |
+| `task_created` | task created | task title | assignee's name, or `null` |
+| `task_assigned` | assignee changed | task title | new assignee's name, or `null` = unassigned |
+| `task_status_changed` | status changed (board drag, status menu, edit) | task title | `"Todo -> In Progress"` |
+| `task_deleted` | task deleted | task title | - |
+
+Other edits (title, description, priority, due date) are not logged.
+
+### GET `/api/projects/{id}/activity`
+The project's full history, newest first, paginated (`limit` 1-100, default 20).
+```json
+{
+  "success": true,
+  "message": "Activity fetched",
+  "data": {
+    "items": [
+      {
+        "id": 42,
+        "action": "task_status_changed",
+        "project_id": 2,
+        "project_name": "Website Redesign",
+        "actor_id": 3,
+        "actor_name": "Carol Iyer",
+        "task_id": 7,
+        "target_name": "Design new homepage",
+        "details": "In Progress -> Completed",
+        "created_at": "2026-12-03T17:44:10Z"
+      }
+    ],
+    "total": 11, "page": 1, "limit": 20, "total_pages": 1
+  }
+}
+```
+Errors: `401` · `403` "Only project members can view this project's activity" · `404` project not found · `422` bad `page` / `limit`.
+
+### GET `/api/activity`
+**Your feed**: every entry you were allowed to see **when it happened**, across all your projects, newest first.
+- When an event happens, every member of the project at that moment becomes a viewer of the entry.
+- So **former members still see "project deleted"**, and a **removed member sees their own removal** but nothing that happens afterwards.
+- After a delete, `project_id` / `task_id` become `null`; `project_name` and `target_name` keep the names (copied at the time).
+
+Same response shape as above. Errors: `401` · `422` bad `page` / `limit`.
+
+---
+
 ## 5. Tasks
 
 | Method | URL | Who is allowed (PBAC) |

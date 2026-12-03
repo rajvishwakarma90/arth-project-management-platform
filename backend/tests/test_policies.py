@@ -114,6 +114,15 @@ def test_only_owner_can_manage_documents(owner, member, outsider, project):
 
 
 # ---------------------------------------------------------------------------
+# ACTIVITY TIMELINE POLICY (resource = the project)
+# ---------------------------------------------------------------------------
+def test_members_can_view_activity(owner, member, outsider, project):
+    assert can(owner, Action.ACTIVITY_VIEW, project)
+    assert can(member, Action.ACTIVITY_VIEW, project)
+    assert not can(outsider, Action.ACTIVITY_VIEW, project)
+
+
+# ---------------------------------------------------------------------------
 # TASK POLICIES
 # ---------------------------------------------------------------------------
 def test_members_can_create_task(member, outsider, project):

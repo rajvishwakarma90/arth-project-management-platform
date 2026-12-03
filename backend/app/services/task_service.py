@@ -7,6 +7,7 @@ Each "write" function follows the same recipe:
     3. validate business data         -> e.g. assignee must be a member
     4. change the database
     5. notify_task_event(...)         -> pending emails (sent after the response)
+       log_activity(...)              -> entry on the project timeline
     6. commit                         -> everything saved together
 and returns the ids of the notifications to deliver in the background.
 """
@@ -20,10 +21,11 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.authorization import Action, authorize, can
 from app.core.exceptions import BusinessRuleError, NotFoundError
-from app.models import Project, ProjectMember, Task, TaskPriority, TaskStatus, User
+from app.models import ActivityAction, Project, ProjectMember, Task, TaskPriority, TaskStatus, User
 from app.schemas.common import PaginatedData
 from app.schemas.project import UserSummary
 from app.schemas.task import TaskCreate, TaskPermissions, TaskResponse, TaskStatusUpdate, TaskUpdate
+from app.services.activity_service import log_activity
 from app.services.notification_service import TaskEvent, notify_task_event
 from app.services.project_service import get_project_or_404
 
@@ -140,6 +142,8 @@ def create_task(db: Session, current_user: User, project_id: int, data: TaskCrea
     db.flush()  # get task.id before creating notifications
 
     notification_ids = notify_task_event(db, TaskEvent.CREATED, task, current_user)
+    log_activity(db, ActivityAction.TASK_CREATED, actor=current_user, project=project, task=task,
+                 target_name=task.title, details=assignee.name if assignee else None)
     db.commit()
     db.refresh(task)
     logger.info("Task created: id=%s project=%s by user=%s", task.id, project.id, current_user.id)
@@ -267,6 +271,16 @@ def _apply_changes(db: Session, current_user: User, task: Task, changes_requeste
 
     db.flush()
 
+    # ---- Project timeline (only the changes the assignment asks to track) ----
+    if "assignee" in changes:
+        # details = the NEW assignee's name, or None when the task was unassigned
+        log_activity(db, ActivityAction.TASK_ASSIGNED, actor=current_user, project=task.project, task=task,
+                     target_name=task.title, details=changes["assignee"][1])
+    if "status" in changes:
+        old, new = changes["status"]
+        log_activity(db, ActivityAction.TASK_STATUS_CHANGED, actor=current_user, project=task.project, task=task,
+                     target_name=task.title, details=f"{old.value} -> {new.value}")
+
     # ---- Which emails? ----
     notification_ids: list[int] = []
     new_assignee_id = task.assignee_id
@@ -326,6 +340,8 @@ def delete_task(db: Session, current_user: User, task_id: int) -> list[int]:
 
     # Create the "deleted" emails FIRST - we need the task's data for them.
     notification_ids = notify_task_event(db, TaskEvent.DELETED, task, current_user)
+    log_activity(db, ActivityAction.TASK_DELETED, actor=current_user, project=task.project, task=task,
+                 target_name=task.title)
     db.delete(task)
     db.commit()
     logger.info("Task deleted: id=%s by user=%s", task_id, current_user.id)

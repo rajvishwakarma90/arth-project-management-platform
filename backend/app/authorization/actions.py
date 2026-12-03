@@ -30,3 +30,6 @@ class Action(str, Enum):
     # ---- Project document links (SOP / SOW ...)  (resource = the Project) ----
     DOCUMENT_VIEW = "document:view"      # see the project's document links
     DOCUMENT_MANAGE = "document:manage"  # add / remove document links
+
+    # ---- Activity timeline  (resource = the Project) ----
+    ACTIVITY_VIEW = "activity:view"  # see the project's activity history

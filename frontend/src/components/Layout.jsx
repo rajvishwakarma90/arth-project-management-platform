@@ -17,6 +17,7 @@ const LINKS = [
   { to: "/projects", label: "Projects", icon: "folder" },
   { to: "/tasks", label: "Tasks", icon: "tasks" },
   { to: "/notifications", label: "Notifications", icon: "bell" },
+  { to: "/activity", label: "Activity", icon: "activity" },
 ];
 
 export function Logo() {
