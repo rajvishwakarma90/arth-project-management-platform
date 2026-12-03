@@ -201,13 +201,61 @@ Adds an **already registered** user by email.
 ```json
 { "email": "priya@example.com" }
 ```
-Response `201` → Member object.
+Response `201` → Member object. The added person gets a `member_added` email + in-app notification ("You were added to project: ...").
 Errors: `401` · `403` "Only the project owner can add or remove members" · `404` project not found / "No registered user found with this email" · `409` "This user is already a member of the project" · `422` invalid email.
 
 ### DELETE `/api/projects/{id}/members/{user_id}`
 Removes a member. Tasks assigned to that user **in this project** become unassigned (they are not deleted).
 Response `200` `{ "success": true, "message": "Member removed", "data": null }`
 Errors: `401` · `403` not the owner · `404` project not found / "This user is not a member of the project" · `422` "The project owner cannot be removed from the project".
+
+---
+
+## 4b. Project Documents (SOP / SOW links)
+
+Links to a project's documents, e.g. Google Drive files. We store **links only**; who can open the file is decided by its own sharing settings.
+
+| Method | Endpoint | Who may call it (PBAC) |
+|--------|----------|------------------------|
+| GET | `/api/projects/{id}/documents` | project **members** (`document:view`) |
+| POST | `/api/projects/{id}/documents` | project **owner** (`document:manage`) |
+| DELETE | `/api/projects/{id}/documents/{doc_id}` | project **owner** (`document:manage`) |
+
+### GET `/api/projects/{id}/documents`
+All links of the project, newest first.
+```json
+{
+  "success": true,
+  "message": "Documents fetched",
+  "data": [
+    {
+      "id": 3,
+      "project_id": 2,
+      "title": "Website SOW",
+      "url": "https://drive.google.com/file/d/abc123/view",
+      "doc_type": "SOW",
+      "added_by": { "id": 1, "name": "Rahul Sharma", "email": "rahul@example.com" },
+      "created_at": "2026-12-03T12:00:00Z"
+    }
+  ]
+}
+```
+Errors: `401` · `403` "Only project members can view this project's documents" · `404` project not found.
+
+### POST `/api/projects/{id}/documents`
+```json
+{ "title": "Website SOW", "url": "https://drive.google.com/file/d/abc123/view", "doc_type": "SOW" }
+```
+- `title`: 2-200 characters · `doc_type`: `SOP`, `SOW` or `Other` (default `Other`)
+- `url`: must be **https://** with a host name. `javascript:`, `http://`, `ftp://` and text without a scheme are rejected, so a saved link can never run code in another member's browser (XSS).
+
+Response `201` → Document object.
+Errors: `401` · `403` "Only the project owner can add or remove documents" · `404` project not found · `422` "Link must be a valid https:// URL" / title too short / unknown `doc_type`.
+
+### DELETE `/api/projects/{id}/documents/{doc_id}`
+Removes the link (not the file itself). The document must belong to this project.
+Response `200` `{ "success": true, "message": "Document removed", "data": null }`
+Errors: `401` · `403` not the owner · `404` project not found / "Document not found" (also when the id belongs to another project).
 
 ---
 
@@ -258,9 +306,9 @@ Moving a task to **Completed** (through PUT or PATCH) also requires: the task ha
   "due_date": "2026-12-10"
 }
 ```
-Only `title` is required. New tasks always start as `Todo`. Defaults: priority `Medium`, no assignee, no due date.
+`title` and `due_date` are required. New tasks always start as `Todo`. Defaults: priority `Medium`, no assignee.
 Response `201` → Task object. Emails go to: assignee + project owner.
-Errors: `401` · `403` "Only project members can create tasks in this project" · `404` project · `422` validation / "Assignee must be a member of this project" / "Due date cannot be in the past".
+Errors: `401` · `403` "Only project members can create tasks in this project" · `404` project · `422` validation (e.g. missing `due_date`) / "Assignee must be a member of this project" / "Due date cannot be in the past".
 
 ### GET `/api/tasks` (search, filter, sort, paginate)
 
@@ -289,9 +337,10 @@ Response `200` → Task object. Errors: `401` · `403` "Only project members can
 ### PUT `/api/tasks/{id}`
 Send only the fields you want to change:
 ```json
-{ "title": "Build login page v2", "priority": "Low", "assignee_id": null, "due_date": null }
+{ "title": "Build login page v2", "priority": "Low", "assignee_id": null, "due_date": "2026-12-20" }
 ```
-- `"assignee_id": null` **unassigns** the task, and `"due_date": null` removes the due date (leaving the field out keeps it unchanged)
+- `"assignee_id": null` **unassigns** the task (leaving the field out keeps it unchanged)
+- `due_date` can be changed but not removed: `"due_date": null` returns `422`
 - `status` can be changed here too (the completion rule applies)
 
 Response `200` → Task object.
@@ -363,6 +412,8 @@ Every task event sends an email to the people involved and saves a record in the
 | `task_status_changed` | creator + assignee + project owner |
 | `task_completed` | creator + assignee + project owner |
 | `task_deleted` | creator + assignee |
+| `member_added` | the person who was added to the project |
+| `task_due_soon` | assignee + creator, sent by a background job for unfinished tasks due today or tomorrow (once per due date) |
 
 The person who performed the action is never emailed about it, and nobody gets the same email twice.
 
@@ -402,17 +453,37 @@ Response `200`
       {
         "id": 12,
         "task_id": 5,
+        "project_id": 2,
         "event_type": "task_assigned",
         "subject": "[ARTH PM] Task assigned to you: Build login page",
         "body": "Hi Priya, ...",
         "status": "sent",
         "created_at": "2026-12-01T11:00:00Z",
-        "sent_at": "2026-12-01T11:00:01Z"
+        "sent_at": "2026-12-01T11:00:01Z",
+        "read_at": null,
+        "is_read": false
       }
     ],
     "total": 1, "page": 1, "limit": 10, "total_pages": 1
   }
 }
+```
+Errors: `401`.
+
+### GET `/api/notifications/unread-count`
+How many of my notifications I haven't opened yet (the red badge in the sidebar). **Auth:** required.
+```json
+{ "success": true, "message": "Unread count fetched", "data": { "unread": 3 } }
+```
+
+### PATCH `/api/notifications/{id}/read`
+Marks one of **my** notifications as read (`read_at` = now; reading it again keeps the first time). Returns the notification.
+Errors: `401` · `404` "Notification not found" (also for another user's notification, so we don't reveal that it exists).
+
+### PATCH `/api/notifications/read-all`
+Marks all of my unread notifications as read. Other users' notifications are never touched.
+```json
+{ "success": true, "message": "3 notification(s) marked as read", "data": { "unread": 0 } }
 ```
 Errors: `401`.
 

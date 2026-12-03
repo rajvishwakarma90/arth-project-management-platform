@@ -44,6 +44,7 @@ All access is controlled by a **centralized Policy-Based Access Control (PBAC)**
 **Projects and members**
 - Create / view / update / delete projects; the creator becomes the **owner** and first **member**
 - Owner adds members **by email** and can remove them (the owner can't be removed)
+- **Project documents**: the owner attaches links to the project's **SOP**, **SOW** or other files (e.g. Google Drive); every member sees them on the project page. Only `https://` links are accepted
 - Project list with **search** and **pagination**
 
 **Tasks**
@@ -69,13 +70,15 @@ All access is controlled by a **centralized Policy-Based Access Control (PBAC)**
 
 **Email notifications**
 - Sent on task created, assigned, updated, status changed, completed and deleted
+- Sent when someone is **added to a project** ("You were added to project X")
+- **Deadline approaching** reminder: a background job emails the assignee + creator of unfinished tasks due today or tomorrow (once per due date)
 - Sent in the background after the response; every email is logged as `sent` / `failed` / `skipped`
-- In-app notifications page
+- In-app notifications page with a **red unread badge** (count, gentle pulse) in the sidebar; opening one marks it read, plus "Mark all as read"
 
 **Quality**
 - Centralized error handling with one response format: `{ success, message, data }`
 - Request logging, input validation, database constraints
-- **118 automated backend tests**, a Postman collection (48 requests), and an end-to-end browser test
+- **163 automated backend tests**, a Postman collection (57 requests), and an end-to-end browser test
 - One-command Docker setup and GitHub Actions CI
 
 ---
@@ -267,7 +270,7 @@ Key properties:
 - **Configurable**: rules live in a JSON file (assignment bonus), not in Python code
 - **Deny by default**: an action without rules is denied
 - **Fail fast**: a typo in the policy file (unknown action, unknown condition, missing message…) stops the app at startup with a clear error, instead of silently allowing or denying people
-- **Pure conditions**: easy to unit-test (17 policy tests + 13 policy-file tests, no database)
+- **Pure conditions**: easy to unit-test (19 policy tests + 13 policy-file tests, no database)
 - **Every denial is logged** with user, action, resource and reason
 - **The frontend gets the same answers**: `can()` computes `task.permissions` for the UI
 
@@ -284,6 +287,8 @@ Key properties:
 | 7 | Complete task | user may update it, **and** the task has an **assignee** and **required info** (non-empty title + description) | 403 / **422** |
 | + | Manage members | user is the **project owner** | 403 |
 | + | View task | user is a **project member** | 403 |
+| + | View document links | user is a **project member** | 403 |
+| + | Add / remove document links | user is the **project owner** | 403 |
 
 **403 vs 422:** 403 means *"you are not allowed"*. 422 means *"you are allowed, but the task isn't ready"* (e.g. no assignee). Permission is always checked **before** the business rule.
 
@@ -342,8 +347,13 @@ Examples: remove the `task_is_todo` rule and owners can delete tasks in any stat
        │                └──────────────────┘
        │
        │   revoked_tokens: id, jti (UQ), user_id FK, expires_at, revoked_at   (logout)
-       └── notifications:  id, user_id FK, task_id FK (SET NULL), event_type,
-                           recipient_email, subject, body, status, error, created_at, sent_at
+       ├── notifications:  id, user_id FK, task_id FK (SET NULL), project_id FK (SET NULL),
+       │                   event_type, recipient_email, subject, body, status, error,
+       │                   created_at, sent_at, read_at (empty = unread)
+       └── project_documents: id, project_id FK (CASCADE), title, url (https only),
+                              doc_type CHECK ('SOP' | 'SOW' | 'Other'), added_by FK (SET NULL), created_at
+
+   tasks also has due_reminder_sent_for (the due date a "deadline approaching" email was sent for)
 ```
 
 Design notes:
@@ -369,12 +379,17 @@ Full documentation, with request/response examples and every error code, is in *
 | GET / PUT / DELETE | `/api/projects/{id}` | member / owner / owner |
 | GET / POST | `/api/projects/{id}/members` | member / owner |
 | DELETE | `/api/projects/{id}/members/{user_id}` | owner |
+| GET / POST | `/api/projects/{id}/documents` | member / owner |
+| DELETE | `/api/projects/{id}/documents/{doc_id}` | owner |
 | GET / POST | `/api/projects/{id}/tasks` | member |
 | GET | `/api/tasks?search=&status=&priority=&project_id=&assigned_to_me=&sort_by=&order=&page=&limit=` | logged in |
 | GET / PUT / DELETE | `/api/tasks/{id}` | member / creator or assignee / owner + Todo |
 | PATCH | `/api/tasks/{id}/status` | creator or assignee (+ completion rule) |
 | GET | `/api/dashboard/stats` | logged in |
 | GET | `/api/notifications` | logged in |
+| GET | `/api/notifications/unread-count` | logged in (own only) |
+| PATCH | `/api/notifications/{id}/read` | logged in (own only) |
+| PATCH | `/api/notifications/read-all` | logged in (own only) |
 | GET | `/health` | public |
 
 **Response format** (every endpoint):
@@ -397,6 +412,8 @@ Full documentation, with request/response examples and every error code, is in *
 | Status changed | creator + assignee + owner |
 | Task completed | creator + assignee + owner |
 | Task deleted | creator + assignee |
+| Member added to a project | the person who was added |
+| Deadline approaching (task due today/tomorrow, not completed) | assignee + creator, once per due date |
 
 The person who performed the action is **not** emailed, and nobody gets duplicates.
 
@@ -405,6 +422,8 @@ The person who performed the action is **not** emailed, and nobody gets duplicat
 2. After the response: a FastAPI **background task** sends each email over SMTP and marks it `sent`, `failed` (with the error) or `skipped` (when `EMAIL_ENABLED=false`).
 
 So the API never waits for the mail server, and a mail-server outage never breaks a request.
+
+**Deadline reminders** (`app/services/reminder_service.py`): a small background loop starts with the app (FastAPI `lifespan`), checks once at startup and then every `DEADLINE_CHECK_INTERVAL_MINUTES`. It finds tasks that are not Completed and are due within `DEADLINE_REMINDER_DAYS`, creates `task_due_soon` notifications, and stores the reminded due date in `tasks.due_reminder_sent_for` so each due date is reminded only once (moving the due date gives a new reminder). Run one check by hand with `python -m app.services.reminder_service`. No extra scheduler package is needed; with several backend instances you would move this to one scheduled job (cron / Celery beat).
 
 **See the emails:** with Docker, open **http://localhost:8025** (Mailpit). To send real emails, set the SMTP variables (a Gmail example is in `.env.example`).
 
@@ -418,12 +437,12 @@ Details and the full test-case tables are in **[TESTING.md](TESTING.md)**.
 |------|------|-------|---------|
 | Unit tests (PBAC policies, policy file, notification logic, seed) | pytest | 39 | `python -m pytest tests/test_policies.py tests/test_policy_config.py tests/test_notifications.py tests/test_seed.py` |
 | API tests (auth, projects, members, tasks, dashboard, notifications) | pytest + TestClient | 79 | `python -m pytest` |
-| Postman collection | Postman / Postman CLI | 48 requests, 63 assertions | `postman collection run postman/ARTH-PM.postman_collection.json -e postman/ARTH-PM.local.postman_environment.json` |
-| End-to-end UI (incl. Kanban drag & drop) | headless Chrome (no extra packages) | 18 steps | `cd frontend && npm run test:e2e` |
+| Postman collection | Postman / Postman CLI | 57 requests, 78 assertions | `postman collection run postman/ARTH-PM.postman_collection.json -e postman/ARTH-PM.local.postman_environment.json` |
+| End-to-end UI (incl. Kanban drag & drop) | headless Chrome (no extra packages) | 24 steps | `cd frontend && npm run test:e2e` |
 
 ```bash
 cd backend
-python -m pytest          # 118 passed in ~6 s
+python -m pytest          # 163 passed in ~10 s
 ```
 
 - Every API test runs against a fresh **in-memory database**, so tests are independent and never touch real data
@@ -451,6 +470,9 @@ Secrets are **never** in the code. They come from environment variables or a `.e
 | `SMTP_USERNAME` / `SMTP_PASSWORD` | empty | Mail server login, if needed |
 | `SMTP_USE_TLS` | `false` | `true` for Gmail / real servers |
 | `SMTP_FROM` | `ARTH PM <no-reply@arth-pm.local>` | Sender address |
+| `DEADLINE_REMINDERS_ENABLED` | `true` | Run the "deadline approaching" reminder job |
+| `DEADLINE_REMINDER_DAYS` | `1` | Remind about tasks due within this many days (1 = today or tomorrow) |
+| `DEADLINE_CHECK_INTERVAL_MINUTES` | `60` | How often the job checks |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `arth` / … / `arth_pm` | Docker Postgres credentials |
 
 ---
@@ -464,6 +486,10 @@ The schema is managed by **Alembic** (`backend/alembic/versions/`):
 | `create_users_projects_members_tasks` | users, projects, project_members, tasks + indexes, FKs, CHECK constraints |
 | `add_revoked_tokens_table_for_logout` | token revocation list |
 | `add_notifications_table_for_task_emails` | email notification log |
+| `add_project_id_to_notifications_for_project_links` | `notifications.project_id` (FK, SET NULL) for the "Open project" link; fills it for existing task notifications |
+| `add_due_reminder_sent_for_to_tasks` | `tasks.due_reminder_sent_for`: the due date a deadline reminder was already sent for |
+| `add_read_at_to_notifications_for_unread_badge` | `notifications.read_at`: when the user opened it (empty = unread) |
+| `add_project_documents_table_for_sop_sow_links` | `project_documents` table (SOP / SOW / Other links, CASCADE with the project) |
 
 ```bash
 cd backend
@@ -486,11 +512,12 @@ In Docker, `upgrade head` runs automatically when the backend container starts.
 6. **New tasks always start as `Todo`.** The status is changed afterwards.
 7. **"Required information" for completion** = a non-empty title **and** description, plus an assignee.
 8. **"Active project"** = has at least one task that isn't Completed. **"Pending task"** = Todo or In Progress.
-9. **Due dates can't be set in the past.** An existing past due date can be kept when editing.
+9. **Every task needs a due date, and it can't be in the past.** The assignment marks only the assignee as optional, so the due date is required on create and can be changed but not removed. An existing past due date can be kept when editing. (Tasks created before this rule may have none; they must get one on their next edit.)
 10. **The project owner can only update tasks they created or are assigned to.** The assignment says "creator or assignee", so ownership alone doesn't grant edit rights (it does grant delete rights for Todo tasks).
 11. Moving a task **out of** Completed is allowed for the creator/assignee.
 12. Dashboard numbers cover the projects the user is a **member** of.
 13. Emails go to the people involved in the task, never to the person who performed the action.
+14. **Project documents are links, not uploaded files.** Teams already keep SOPs and SOWs in Google Drive / Docs, so we store the link (https only). Who can open the file is decided by the file's own sharing settings, not by this app.
 
 ---
 
@@ -506,6 +533,7 @@ In Docker, `upgrade head` runs automatically when the backend container starts.
 | **SQLite for local dev, PostgreSQL in Docker** | Zero-setup local development | Small dialect differences, covered by CI running on Postgres |
 | **Offset pagination** | Simple, supports "page X of Y" | Deep pages get slower on huge tables (cursor pagination would fix that) |
 | **Plain CSS** instead of a UI library | No extra dependencies; full control | More CSS to write by hand |
+| **Document links instead of file uploads** (lighter version of the "File Attachments" bonus) | No file storage, size limits or virus scanning; teams already share SOPs/SOWs in Drive | The app can't control who opens the file (Drive sharing does), and a link can break if the file is moved |
 | **Nginx proxies `/api`** to the backend | One origin for the browser, no CORS issues in production | One more hop |
 
 **Possible next steps:** refresh tokens, task comments and activity history, project roles/invitations, rate limiting, retrying failed emails, cursor pagination, more frontend unit tests.

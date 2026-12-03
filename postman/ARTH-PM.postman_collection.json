@@ -394,7 +394,20 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Bad task\",\n  \"priority\": \"Urgent\"\n}" },
+            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Bad task\",\n  \"priority\": \"Urgent\",\n  \"due_date\": \"2030-12-31\"\n}" },
+            "url": "{{baseUrl}}/api/projects/{{projectId}}/tasks"
+          }
+        },
+        {
+          "name": "Create task - missing due date (422)",
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('422', () => pm.response.to.have.status(422));",
+            "pm.test('due_date is the field', () => pm.expect(pm.response.json().errors[0].field).to.eql('due_date'));"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"title\": \"No deadline\"\n}" },
             "url": "{{baseUrl}}/api/projects/{{projectId}}/tasks"
           }
         },
@@ -407,7 +420,7 @@
           "request": {
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Write API docs\",\n  \"assignee_id\": {{outsiderId}},\n  \"priority\": \"Low\"\n}" },
+            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Write API docs\",\n  \"assignee_id\": {{outsiderId}},\n  \"priority\": \"Low\",\n  \"due_date\": \"2030-12-31\"\n}" },
             "url": "{{baseUrl}}/api/projects/{{projectId}}/tasks"
           }
         },
@@ -564,11 +577,95 @@
           }
         },
         {
+          "name": "Unread count (sidebar badge)",
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('200 OK', () => pm.response.to.have.status(200));",
+            "pm.test('has unread number', () => pm.expect(pm.response.json().data.unread).to.be.a('number'));"
+          ] } }],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/notifications/unread-count" }
+        },
+        {
+          "name": "Mark all as read",
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('200 OK', () => pm.response.to.have.status(200));",
+            "pm.test('unread is now 0', () => pm.expect(pm.response.json().data.unread).to.eql(0));"
+          ] } }],
+          "request": { "method": "PATCH", "url": "{{baseUrl}}/api/notifications/read-all" }
+        },
+        {
+          "name": "Mark someone else's / missing notification read (404)",
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('404 Not Found', () => pm.response.to.have.status(404));"
+          ] } }],
+          "request": { "method": "PATCH", "url": "{{baseUrl}}/api/notifications/999999/read" }
+        },
+        {
           "name": "Notifications - no token (401)",
           "event": [{ "listen": "test", "script": { "exec": [
             "pm.test('401 Unauthorized', () => pm.response.to.have.status(401));"
           ] } }],
           "request": { "auth": { "type": "noauth" }, "method": "GET", "url": "{{baseUrl}}/api/notifications" }
+        }
+      ]
+    },
+    {
+      "name": "7. Project documents (SOP / SOW links)",
+      "item": [
+        {
+          "name": "Owner adds a SOW link - saves documentId",
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('201 Created', () => pm.response.to.have.status(201));",
+            "const d = pm.response.json().data;",
+            "pm.test('type is SOW', () => pm.expect(d.doc_type).to.eql('SOW'));",
+            "pm.environment.set('documentId', d.id);"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Website SOW\",\n  \"url\": \"https://drive.google.com/file/d/abc123/view\",\n  \"doc_type\": \"SOW\"\n}" },
+            "url": "{{baseUrl}}/api/projects/{{projectId}}/documents"
+          }
+        },
+        {
+          "name": "Add a javascript: link (422, https only)",
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('422', () => pm.response.to.have.status(422));",
+            "pm.test('https message', () => pm.expect(pm.response.json().errors[0].message).to.eql('Link must be a valid https:// URL'));"
+          ] } }],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Bad link\",\n  \"url\": \"javascript:alert(1)\"\n}" },
+            "url": "{{baseUrl}}/api/projects/{{projectId}}/documents"
+          }
+        },
+        {
+          "name": "Second user (not owner) adds a link (403)",
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('403 Forbidden', () => pm.response.to.have.status(403));"
+          ] } }],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{outsiderToken}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"title\": \"Not mine\",\n  \"url\": \"https://drive.google.com/file/d/x/view\"\n}" },
+            "url": "{{baseUrl}}/api/projects/{{projectId}}/documents"
+          }
+        },
+        {
+          "name": "List documents",
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('200 OK', () => pm.response.to.have.status(200));",
+            "pm.test('has the SOW', () => pm.expect(pm.response.json().data.map(d => d.title)).to.include('Website SOW'));"
+          ] } }],
+          "request": { "method": "GET", "url": "{{baseUrl}}/api/projects/{{projectId}}/documents" }
+        },
+        {
+          "name": "Owner removes the link",
+          "event": [{ "listen": "test", "script": { "exec": [
+            "pm.test('200 OK', () => pm.response.to.have.status(200));"
+          ] } }],
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/api/projects/{{projectId}}/documents/{{documentId}}" }
         }
       ]
     },

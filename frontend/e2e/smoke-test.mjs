@@ -163,6 +163,22 @@ const reg = await fetch(`${API}/api/auth/register`, {
   body: JSON.stringify(teammate),
 }).then((r) => r.json());
 const teammateId = reg.data.id;
+const teammateToken = (await fetch(`${API}/api/auth/login`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({ email: teammate.email, password: teammate.password }),
+}).then((r) => r.json())).data.access_token;
+
+// a due date one week from today (YYYY-MM-DD) - required for new tasks
+const dueDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+
+// outsider: a registered user who is never added to the project
+const outsider = { name: "Outsider Smoke", email: `outsider_${stamp}@test.com`, password: "Password123" };
+await fetch(`${API}/api/auth/register`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(outsider),
+});
 
 await step("Unauthenticated user is redirected to /login", async () => {
   await goto("/projects");
@@ -213,11 +229,30 @@ await step("Adding an unknown email shows the API error", async () => {
   await waitFor(hasText("No registered user found with this email"), "404 message");
 });
 
+await step("Changing the invite email clears the old error", async () => {
+  await fill(".add-member input", "");
+  await waitFor(`!(${hasText("No registered user found with this email")})`, "error removed");
+});
+
+await step("Documents: owner's javascript: link is blocked, an https link is added", async () => {
+  await fill(".add-doc input[name=title]", "Website SOW");
+  await fill(".add-doc input[name=url]", "javascript:alert(1)");
+  await click(".add-doc button", "Add");
+  await waitFor(hasText("Link must be a valid https:// URL"), "https-only message");
+  await fill(".add-doc input[name=url]", "https://drive.google.com/file/d/smoke/view");
+  await fill(".add-doc select[name=doc_type]", "SOW");
+  await click(".add-doc button", "Add");
+  await waitFor(hasText("Documents (1)"), "document listed");
+  const rel = await evaluate(`document.querySelector(".doc-link").getAttribute("rel")`);
+  if (rel !== "noopener noreferrer") throw new Error(`link rel is ${rel}`);
+});
+
 await step("Create a task assigned to the teammate", async () => {
   await click("button", "New task");
   await fill(".modal input[name=title]", "Smoke test task");
   await fill(".modal select[name=assignee_id]", String(teammateId));
   await fill(".modal select[name=priority]", "High");
+  await fill(".modal input[name=due_date]", dueDate); // required field
   await click(".modal button[type=submit]");
   await waitFor(hasText("Task created"), "task created message");
   await waitFor(hasText("Smoke test task"), "task in list");
@@ -276,6 +311,13 @@ await step("Notifications page loads", async () => {
   await waitFor(hasText("Notifications"), "page title");
 });
 
+await step("Added teammate got a 'You were added to project' notification", async () => {
+  const res = await fetch(`${API}/api/notifications`, { headers: { Authorization: `Bearer ${teammateToken}` } }).then((r) => r.json());
+  const added = res.data.items.filter((n) => n.event_type === "member_added");
+  if (added.length !== 1) throw new Error(`expected 1 member_added notification, got ${added.length}`);
+  if (!added[0].subject.includes("You were added to project")) throw new Error(added[0].subject);
+});
+
 await step("Unknown page shows 404 page", async () => {
   await goto("/does-not-exist");
   await waitFor(hasText("Page not found"), "404 text");
@@ -295,6 +337,54 @@ await step("Login through the form", async () => {
   await fill("input[autocomplete=current-password]", owner.password);
   await click("button", "Log in");
   await waitFor(hasText("Hello, Owner Smoke"), "dashboard after login");
+});
+
+await step("Outsider opening the project link sees 403, and 'Try again' keeps the message (no blank page)", async () => {
+  // log out the owner, log in as a user who is NOT in the project
+  await click("button[aria-label=Logout]");
+  await click(".modal button", "Logout");
+  await waitFor("location.pathname === '/login'", "login page");
+  await fill("input[type=email]", outsider.email);
+  await fill("input[autocomplete=current-password]", outsider.password);
+  await click("button", "Log in");
+  await waitFor(hasText("Hello, Outsider Smoke"), "outsider dashboard");
+
+  await goto(projectPath);
+  await waitFor(hasText("Only project members can view this project"), "403 message");
+  await click("button", "Try again");
+  await sleep(300);
+  await waitFor(hasText("Only project members can view this project"), "403 message after retry");
+});
+
+await step("Unread badge: teammate sees a count, opening one lowers it, 'Mark all as read' clears it", async () => {
+  // switch user: outsider -> teammate (who got emails about the task + being added)
+  await click("button[aria-label=Logout]");
+  await click(".modal button", "Logout");
+  await waitFor("location.pathname === '/login'", "login page");
+  await fill("input[type=email]", teammate.email);
+  await fill("input[autocomplete=current-password]", teammate.password);
+  await click("button", "Log in");
+  await waitFor(hasText("Hello, Teammate Smoke"), "teammate dashboard");
+
+  const badge = `Number((document.querySelector(".nav-badge")?.innerText || "0").replace("+", ""))`;
+  await waitFor(`${badge} > 0`, "red badge with a number");
+  const before = await evaluate(badge);
+
+  await goto("/notifications");
+  await waitFor("document.querySelectorAll('.notification.unread').length > 0", "unread items highlighted");
+  await click(".notification.unread .notification-head"); // open the first unread one
+  await waitFor(`${badge} === ${before - 1} || (${before} > 9)`, "badge goes down by one");
+
+  await click("button", "Mark all as read");
+  await waitFor("!document.querySelector('.nav-badge')", "badge gone");
+  await waitFor("document.querySelectorAll('.notification.unread').length === 0", "no unread items");
+});
+
+await step("Documents: a member sees the link but no add form or remove buttons", async () => {
+  await goto(projectPath);
+  await waitFor(hasText("Website SOW"), "document visible to member");
+  const ownerControls = await evaluate(`!!document.querySelector(".add-doc") || !!document.querySelector(".doc-list .icon-btn")`);
+  if (ownerControls) throw new Error("member can see owner-only document controls");
 });
 
 // ---------------------------------------------------------------- report

@@ -68,6 +68,8 @@ Users: **owner** (created the project), **member**, **assignee** (member the tas
 | B-15 | Task complete | outsider tries | 403 (permission checked before business rules) | Pass |
 | B-16 | Engine | allowed action | authorize() returns quietly | Pass |
 | B-17 | Engine | denied action | authorize() raises 403 | Pass |
+| B-18 | Document view | owner / member / outsider | Owner + member allowed, outsider denied | Pass |
+| B-19 | Document manage | owner / member / outsider | Only owner allowed | Pass |
 
 ### B2. Configurable policy file (unit tests: `test_policy_config.py`)
 
@@ -126,6 +128,28 @@ The rules live in `backend/app/authorization/policies.json`. These tests prove t
 | D-10 | Remove a non-member | DELETE /members/{outsider_id} | 404 | Pass |
 | D-11 | Member tries to remove someone | member → DELETE | 403 | Pass |
 | D-12 | Removed member's tasks | member has an assigned task → removed | task stays, assignee_id = null | Pass |
+| D-13 | Added member is notified | owner adds teammate | 1 `member_added` notification to the teammate only, subject "You were added to project: Website", `project_id` set (Open project link), shown in their GET /notifications | Pass |
+| D-14 | Failed add sends nothing | add the same member twice (409) | still only 1 `member_added` notification | Pass |
+
+### D2. Project documents - SOP / SOW links (API tests: `test_documents.py`)
+
+| ID | Scenario | Steps | Expected | Status |
+|----|----------|-------|----------|--------|
+| D2-01 | Owner adds a SOW link | POST /documents `{title, url: https://drive..., doc_type: SOW}` | 201, `added_by` = owner | Pass |
+| D2-02 | No type given | POST without `doc_type` | 201, type `Other` | Pass |
+| D2-03 | Member adds a link | member → POST | 403 "Only the project owner can add or remove documents" | Pass |
+| D2-04 | Outsider adds a link | outsider → POST | 403 | Pass |
+| D2-05 | Unsafe / invalid links | `javascript:alert(...)`, `http://...`, no scheme, `https://` (no host), space inside, `ftp://...` | 422 "Link must be a valid https:// URL" (6 cases) | Pass |
+| D2-06 | Other validation | 1-letter title / type "PDF" / no url | 422 each | Pass |
+| D2-07 | Missing project | POST /api/projects/9999/documents | 404 | Pass |
+| D2-08 | Member lists links | member → GET | 200, newest first | Pass |
+| D2-09 | Outsider lists links | outsider → GET | 403 "Only project members can view this project's documents" | Pass |
+| D2-10 | No token | GET without token | 401 | Pass |
+| D2-11 | Owner removes a link | DELETE /documents/{id} | 200, list is empty | Pass |
+| D2-12 | Member removes a link | member → DELETE | 403 | Pass |
+| D2-13 | Remove a missing link | DELETE /documents/9999 | 404 | Pass |
+| D2-14 | Remove through another project's URL | DELETE /projects/{other}/documents/{id} | 404, link still there | Pass |
+| D2-15 | Project deleted | DELETE /projects/{id} | its document links are deleted too (CASCADE) | Pass |
 
 ### F. Tasks (API tests: `test_tasks.py`)
 
@@ -133,10 +157,13 @@ Users: **owner**, **member** (creates tasks), **assignee**, **outsider**.
 
 | ID | Scenario | Expected | Status |
 |----|----------|----------|--------|
-| F-01 | Member creates a task with only a title | 201, status Todo, priority Medium, no assignee | Pass |
+| F-01 | Member creates a task with a title + due date | 201, status Todo, priority Medium, no assignee | Pass |
 | F-02 | Outsider creates a task | 403 | Pass |
 | F-03 | Assignee is not a project member | 422 "Assignee must be a member of this project" | Pass |
 | F-04 | Due date in the past | 422 | Pass |
+| F-04a | Create without a due date | 422, field `due_date` | Pass |
+| F-04b | Update with `"due_date": null` | 422 (can't be removed) | Pass |
+| F-04c | Update the due date to a new date | 200, new date saved | Pass |
 | F-05 | Missing title / invalid priority "Urgent" | 422 | Pass |
 | F-06 | Create in a missing project | 404 | Pass |
 | F-07 | Create task → emails | assignee + owner notified, creator not | Pass |
@@ -193,8 +220,33 @@ The SMTP sender is replaced by a fake recorder (pytest `monkeypatch`), so tests 
 | E-08 | Emails disabled | Status `skipped` | Pass |
 | E-09 | GET /api/notifications | Users only see their own notifications | Pass |
 | E-10 | GET /api/notifications without a token | 401 | Pass |
+| E-11 | New notifications | unread-count = 3 for Alice, 0 for Bob; items have `is_read: false` | Pass |
+| E-12 | Mark one as read | 200, `is_read: true`, unread-count 3 → 2 | Pass |
+| E-13 | Mark the same one twice | `read_at` keeps the first time | Pass |
+| E-14 | Bob marks Alice's notification | 404, Alice's stays unread | Pass |
+| E-15 | Mark a missing notification | 404 | Pass |
+| E-16 | Alice marks all as read | "3 notification(s) marked as read", Alice 0, Bob's still 1 | Pass |
+| E-17 | Unread endpoints without a token | 401 each | Pass |
 
 > End-to-end email delivery (real SMTP → Mailpit inbox) is checked in the Docker setup at `http://localhost:8025`.
+
+### E2. Deadline approaching reminders (`test_reminders.py`)
+
+The job is called directly with a chosen "today" (the background timer is off in tests).
+
+| ID | Scenario | Expected | Status |
+|----|----------|----------|--------|
+| E2-01 | Task due tomorrow, assigned | 2 reminders (assignee + creator), subject "Deadline approaching: ...", task and project link set, owner not emailed | Pass |
+| E2-02 | Task due today | Reminded | Pass |
+| E2-03 | Job runs twice | No duplicate (0 the second time) | Pass |
+| E2-04 | Due date moved 5 days later | Not reminded now; reminded again the day before the new date | Pass |
+| E2-05 | Task due in 3 days | Not reminded | Pass |
+| E2-06 | Task already overdue | Not reminded (not "approaching" any more) | Pass |
+| E2-07 | Completed task due tomorrow | Not reminded | Pass |
+| E2-08 | No assignee | Only the creator is reminded | Pass |
+| E2-09 | Creator is also the assignee | One email | Pass |
+| E2-10 | After sending | `due_reminder_sent_for` = the task's due date | Pass |
+| E2-11 | GET /api/notifications as assignee | Shows the `task_due_soon` notification | Pass |
 
 ### H. Demo data (`test_seed.py`)
 
@@ -216,7 +268,9 @@ Run: `cd frontend && npm run test:e2e`
 | I-04 | Create a project in the modal → project page | Pass |
 | I-05 | Owner adds a member by email → "Members (2)" | Pass |
 | I-06 | Adding an unregistered email shows the API message | Pass |
-| I-07 | Create a task assigned to the teammate | Pass |
+| I-06a | Clearing the invite email removes that error message immediately | Pass |
+| I-06b | Documents: a `javascript:` link shows "Link must be a valid https:// URL"; an https Drive link is added and opens with `rel="noopener noreferrer"` | Pass |
+| I-07 | Create a task (with the required due date) assigned to the teammate | Pass |
 | I-08 | **Kanban drag & drop**: drag the card from Todo to In Progress → saved, toast shown | Pass |
 | I-09 | **Kanban**: drop on Completed without a description → 422 message, card jumps back to In Progress | Pass |
 | I-10 | Task details: completing without a description shows the 422 rule message | Pass |
@@ -225,11 +279,15 @@ Run: `cd frontend && npm run test:e2e`
 | I-13 | Tasks page: search + status filter; empty state when nothing matches | Pass |
 | I-14 | Dashboard shows 100% completion | Pass |
 | I-15 | Notifications page loads | Pass |
+| I-15a | The added teammate has a "You were added to project" notification | Pass |
 | I-16 | Unknown URL shows the "Page not found" page | Pass |
 | I-17 | Logout (with confirm dialog) → /login, and protected pages redirect again | Pass |
 | I-18 | Login through the form → dashboard | Pass |
+| I-19 | Outsider opens the project link → 403 message; "Try again" shows the message again (no blank page) | Pass |
+| I-20 | Teammate sees the red badge with a number; opening an unread item lowers it by one; "Mark all as read" removes the badge and the highlights | Pass |
+| I-21 | Teammate (member) sees the document link but no add form and no remove buttons | Pass |
 
-Result: **18 passed, 0 failed, 0 JavaScript errors**
+Result: **24 passed, 0 failed, 0 JavaScript errors**
 
 ### J. Continuous integration
 
@@ -241,10 +299,10 @@ Result: **18 passed, 0 failed, 0 JavaScript errors**
 
 pytest:
 ```
-118 passed in ~6s
+163 passed in ~10s
 ```
 
 Postman CLI (against the running server):
 ```
-requests 48 executed, 0 failed · assertions 63 executed, 0 failed
+requests 57 executed, 0 failed · assertions 78 executed, 0 failed
 ```
