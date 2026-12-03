@@ -2,11 +2,12 @@
 Request / response shapes for TASKS.
 """
 
-from datetime import date, datetime
+from datetime import date
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models import TaskPriority, TaskStatus
+from app.schemas.common import UTCDateTime
 from app.schemas.project import UserSummary
 
 
@@ -108,5 +109,5 @@ class TaskResponse(BaseModel):
     creator: UserSummary
     assignee: UserSummary | None
     permissions: TaskPermissions
-    created_at: datetime
-    updated_at: datetime
+    created_at: UTCDateTime
+    updated_at: UTCDateTime

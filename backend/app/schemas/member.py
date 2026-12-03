@@ -2,9 +2,9 @@
 Request / response shapes for PROJECT MEMBERS.
 """
 
-from datetime import datetime
-
 from pydantic import BaseModel, EmailStr, Field, field_validator
+
+from app.schemas.common import UTCDateTime
 
 
 class AddMemberRequest(BaseModel):
@@ -23,4 +23,4 @@ class MemberResponse(BaseModel):
     name: str
     email: str
     is_owner: bool
-    joined_at: datetime
+    joined_at: UTCDateTime

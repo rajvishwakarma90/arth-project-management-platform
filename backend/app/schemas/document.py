@@ -2,12 +2,12 @@
 Request / response shapes for PROJECT DOCUMENT LINKS (SOP, SOW, ...).
 """
 
-from datetime import datetime
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models import DocumentType
+from app.schemas.common import UTCDateTime
 from app.schemas.project import UserSummary
 
 
@@ -49,4 +49,4 @@ class DocumentResponse(BaseModel):
     url: str
     doc_type: DocumentType
     added_by: UserSummary | None = Field(validation_alias="author")  # who added it
-    created_at: datetime
+    created_at: UTCDateTime

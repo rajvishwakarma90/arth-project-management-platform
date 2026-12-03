@@ -7,9 +7,9 @@ Schemas = the SHAPE of data going in and out of the API (Pydantic models).
                         password_hash field, so the hash can never leak.
 """
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from app.schemas.common import UTCDateTime
 
 
 class RegisterRequest(BaseModel):
@@ -57,7 +57,7 @@ class UserResponse(BaseModel):
     id: int
     name: str
     email: EmailStr
-    created_at: datetime
+    created_at: UTCDateTime
 
 
 class TokenResponse(BaseModel):

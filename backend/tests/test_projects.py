@@ -49,6 +49,13 @@ def test_create_project_makes_user_owner_and_member(client, owner):
     assert data["members_preview"][0]["id"] == owner_id
 
 
+def test_times_are_sent_as_utc(client, project):
+    # Times must carry a timezone ("Z" = UTC). Without it the browser treats
+    # them as local time and shows them 5:30 hours early in India.
+    assert project["created_at"].endswith("Z")
+    assert project["updated_at"].endswith("Z")
+
+
 def test_create_project_requires_login(client):
     assert client.post("/api/projects", json={"name": "Website"}).status_code == 401
 

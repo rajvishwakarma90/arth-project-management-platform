@@ -2,9 +2,9 @@
 Response shape for a notification (what the user sees in the app).
 """
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, computed_field
+
+from app.schemas.common import UTCDateTime
 
 
 class NotificationResponse(BaseModel):
@@ -17,9 +17,9 @@ class NotificationResponse(BaseModel):
     subject: str
     body: str
     status: str  # pending / sent / failed / skipped
-    created_at: datetime
-    sent_at: datetime | None
-    read_at: datetime | None  # None = not opened yet
+    created_at: UTCDateTime
+    sent_at: UTCDateTime | None
+    read_at: UTCDateTime | None  # None = not opened yet
 
     @computed_field
     @property

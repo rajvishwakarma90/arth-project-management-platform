@@ -10,11 +10,28 @@ Error (built in core/exceptions.py):
 so Swagger shows the exact shape of `data` for each endpoint.
 """
 
-from typing import Generic, TypeVar
+from datetime import datetime, timezone
+from typing import Annotated, Generic, TypeVar
 
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel
 
 T = TypeVar("T")
+
+
+def _as_utc(value: datetime) -> datetime:
+    """All times are saved in UTC. SQLite forgets the timezone and gives back
+    a "naive" time (14:50 with no zone). Sent like that, the browser thinks it
+    is LOCAL time and shows 14:50 instead of 20:20 in India.
+    So: a time without a zone is UTC - say so. PostgreSQL already adds it."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+# Use this instead of `datetime` for every time the API sends back.
+# JSON then looks like "2026-12-03T14:50:00Z" and the browser converts
+# it to the user's own timezone.
+UTCDateTime = Annotated[datetime, AfterValidator(_as_utc)]
 
 
 class ApiResponse(BaseModel, Generic[T]):

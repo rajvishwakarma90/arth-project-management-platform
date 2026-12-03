@@ -2,9 +2,9 @@
 Request / response shapes for PROJECTS.
 """
 
-from datetime import datetime
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.schemas.common import UTCDateTime
 
 
 def _clean_name(value: str) -> str:
@@ -81,5 +81,5 @@ class ProjectResponse(BaseModel):
     completed_task_count: int          # for the progress bar on project cards
     members_preview: list[UserSummary]  # first few members, for avatars
     is_owner: bool  # handy for the frontend: show Edit/Delete buttons or not
-    created_at: datetime
-    updated_at: datetime
+    created_at: UTCDateTime
+    updated_at: UTCDateTime
