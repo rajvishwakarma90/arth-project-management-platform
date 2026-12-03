@@ -35,6 +35,12 @@ export default function TaskForm({ initial, members = [], onSubmit, onCancel }) 
       setError("Title must be at least 2 characters");
       return;
     }
+    // Due date is required (also checked by the backend).
+    // Old tasks created before this rule may have none - they must pick one now.
+    if (!form.due_date) {
+      setError("Please choose a due date");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -43,7 +49,7 @@ export default function TaskForm({ initial, members = [], onSubmit, onCancel }) 
         description: form.description.trim(),
         assignee_id: form.assignee_id ? Number(form.assignee_id) : null, // "" -> unassigned
         priority: form.priority,
-        due_date: form.due_date || null,
+        due_date: form.due_date,
       });
     } catch (err) {
       setError(getErrorMessage(err));
@@ -84,8 +90,8 @@ export default function TaskForm({ initial, members = [], onSubmit, onCancel }) 
           </select>
         </label>
         <label>
-          Due date
-          <input type="date" name="due_date" value={form.due_date} min={minDate} onChange={handleChange} />
+          Due date *
+          <input type="date" name="due_date" value={form.due_date} min={minDate} onChange={handleChange} required />
         </label>
       </div>
       <div className="form-actions">

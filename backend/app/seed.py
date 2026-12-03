@@ -62,7 +62,7 @@ def seed(db: Session) -> bool:
         task(website, "Write launch blog post", "", bob, carol,
              TaskStatus.TODO, TaskPriority.MEDIUM, 10),
         task(website, "Set up analytics", "Page views and sign-up funnel", alice, None,
-             TaskStatus.TODO, TaskPriority.LOW, None),
+             TaskStatus.TODO, TaskPriority.LOW, 7),
         task(website, "Fix broken links", "Old /docs links return 404", carol, carol,
              TaskStatus.TODO, TaskPriority.MEDIUM, -1),  # overdue
         task(mobile, "Login screen", "Email + password with validation", bob, carol,

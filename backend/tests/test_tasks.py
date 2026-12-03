@@ -15,6 +15,9 @@ import pytest
 
 from app.models import Notification
 
+# Every new task needs a due date (required field) - one week from today.
+DUE = (date.today() + timedelta(days=7)).isoformat()
+
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -57,6 +60,7 @@ def task(client, people, project_id):
             "description": "Email and password form",
             "assignee_id": uid(people, "assignee"),
             "priority": "High",
+            "due_date": DUE,
         },
         headers=h(people, "member"),
     )
@@ -76,7 +80,7 @@ def emails_to(db_session, email, event=None):
 # Create  (PBAC: project members)
 # ---------------------------------------------------------------------------
 def test_member_creates_task_with_defaults(client, people, project_id):
-    response = client.post(f"/api/projects/{project_id}/tasks", json={"title": "Write docs"}, headers=h(people, "member"))
+    response = client.post(f"/api/projects/{project_id}/tasks", json={"title": "Write docs", "due_date": DUE}, headers=h(people, "member"))
     assert response.status_code == 201
     data = response.json()["data"]
     assert data["status"] == "Todo"        # always starts as Todo
@@ -86,14 +90,14 @@ def test_member_creates_task_with_defaults(client, people, project_id):
 
 
 def test_outsider_cannot_create_task(client, people, project_id):
-    response = client.post(f"/api/projects/{project_id}/tasks", json={"title": "Hack"}, headers=h(people, "outsider"))
+    response = client.post(f"/api/projects/{project_id}/tasks", json={"title": "Hack", "due_date": DUE}, headers=h(people, "outsider"))
     assert response.status_code == 403
 
 
 def test_assignee_must_be_project_member(client, people, project_id):
     response = client.post(
         f"/api/projects/{project_id}/tasks",
-        json={"title": "Task", "assignee_id": uid(people, "outsider")},
+        json={"title": "Task", "assignee_id": uid(people, "outsider"), "due_date": DUE},
         headers=h(people, "member"),
     )
     assert response.status_code == 422
@@ -108,20 +112,40 @@ def test_due_date_cannot_be_in_past(client, people, project_id):
     assert response.status_code == 422
 
 
+def test_due_date_is_required_on_create(client, people, project_id):
+    response = client.post(f"/api/projects/{project_id}/tasks", json={"title": "No deadline"}, headers=h(people, "member"))
+    assert response.status_code == 422
+    assert response.json()["errors"][0]["field"] == "due_date"
+
+
+def test_due_date_cannot_be_removed_on_update(client, people, task):
+    response = client.put(f"/api/tasks/{task['id']}", json={"due_date": None}, headers=h(people, "member"))
+    assert response.status_code == 422
+
+
+def test_due_date_can_be_changed_on_update(client, people, task):
+    new_due = (date.today() + timedelta(days=14)).isoformat()
+    response = client.put(f"/api/tasks/{task['id']}", json={"due_date": new_due}, headers=h(people, "member"))
+    assert response.status_code == 200
+    assert response.json()["data"]["due_date"] == new_due
+
+
 def test_create_task_validation(client, people, project_id):
     url = f"/api/projects/{project_id}/tasks"
     assert client.post(url, json={}, headers=h(people, "member")).status_code == 422
-    assert client.post(url, json={"title": "Task", "priority": "Urgent"}, headers=h(people, "member")).status_code == 422
+    assert client.post(url, json={"title": "Task", "priority": "Urgent", "due_date": DUE}, headers=h(people, "member")).status_code == 422
 
 
 def test_create_task_in_missing_project_returns_404(client, people):
-    assert client.post("/api/projects/9999/tasks", json={"title": "Task"}, headers=h(people, "member")).status_code == 404
+    assert client.post("/api/projects/9999/tasks", json={"title": "Task", "due_date": DUE}, headers=h(people, "member")).status_code == 404
 
 
 def test_create_task_emails_assignee_and_owner(client, db_session, people, task):
     assert len(emails_to(db_session, "assignee@test.com", "task_created")) == 1
     assert len(emails_to(db_session, "owner@test.com", "task_created")) == 1
-    assert emails_to(db_session, "member@test.com") == []  # creator not emailed about own action
+    assert emails_to(db_session, "member@test.com", "task_created") == []  # creator not emailed about own action
+    # every task notification remembers its project (for the "Open project" link)
+    assert emails_to(db_session, "owner@test.com", "task_created")[0].project_id == task["project_id"]
 
 
 # ---------------------------------------------------------------------------
@@ -200,7 +224,7 @@ def test_complete_task_with_full_info(client, db_session, people, task):
 
 def test_cannot_complete_task_without_assignee(client, people, project_id):
     created = client.post(
-        f"/api/projects/{project_id}/tasks", json={"title": "No one", "description": "x"}, headers=h(people, "member")
+        f"/api/projects/{project_id}/tasks", json={"title": "No one", "description": "x", "due_date": DUE}, headers=h(people, "member")
     ).json()["data"]
     response = client.patch(f"/api/tasks/{created['id']}/status", json={"status": "Completed"}, headers=h(people, "member"))
     assert response.status_code == 422
@@ -210,7 +234,7 @@ def test_cannot_complete_task_without_assignee(client, people, project_id):
 def test_cannot_complete_task_without_description(client, people, project_id):
     created = client.post(
         f"/api/projects/{project_id}/tasks",
-        json={"title": "No description", "assignee_id": uid(people, "assignee")},
+        json={"title": "No description", "assignee_id": uid(people, "assignee"), "due_date": DUE},
         headers=h(people, "member"),
     ).json()["data"]
     response = client.patch(f"/api/tasks/{created['id']}/status", json={"status": "Completed"}, headers=h(people, "member"))
@@ -221,7 +245,7 @@ def test_cannot_complete_task_without_description(client, people, project_id):
 def test_can_add_description_and_complete_in_one_request(client, people, project_id):
     created = client.post(
         f"/api/projects/{project_id}/tasks",
-        json={"title": "Fix bug", "assignee_id": uid(people, "assignee")},
+        json={"title": "Fix bug", "assignee_id": uid(people, "assignee"), "due_date": DUE},
         headers=h(people, "member"),
     ).json()["data"]
     response = client.put(
@@ -278,7 +302,7 @@ def many_tasks(client, people, project_id):
         ("Deploy server", "High", None),
     ]
     for title, priority, who in specs:
-        body = {"title": title, "priority": priority, "description": "details"}
+        body = {"title": title, "priority": priority, "description": "details", "due_date": DUE}
         if who:
             body["assignee_id"] = uid(people, who)
         client.post(f"/api/projects/{project_id}/tasks", json=body, headers=h(people, "member"))

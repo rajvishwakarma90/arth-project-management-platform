@@ -25,7 +25,9 @@ class TaskCreate(BaseModel):
     description: str = Field(default="", max_length=5000, examples=["Email + password form with validation"])
     assignee_id: int | None = Field(default=None, examples=[2], description="Must be a project member")
     priority: TaskPriority = Field(default=TaskPriority.MEDIUM)
-    due_date: date | None = Field(default=None, examples=["2026-12-31"])
+    # REQUIRED: the assignment lists "Assignee ID (optional)" but "Due date"
+    # without "(optional)", so every new task must have a deadline.
+    due_date: date = Field(examples=["2026-12-31"])
     # NOTE: no "status" here - every new task starts as "Todo".
 
     @field_validator("title")
@@ -43,9 +45,9 @@ class TaskUpdate(BaseModel):
     """Send only the fields you want to change.
 
     Special case: "assignee_id": null  -> UNASSIGN the task
-                  "due_date": null     -> remove the due date
     That's different from not sending the field at all (= keep as is).
     We tell the two apart with `exclude_unset=True` in the service.
+    The due date can be changed but not removed (it is required).
     """
 
     title: str | None = Field(default=None, min_length=2, max_length=200)
@@ -70,7 +72,7 @@ class TaskUpdate(BaseModel):
         if not self.model_fields_set:  # the set of fields the client actually sent
             raise ValueError("Send at least one field to update")
         # These can't be "removed", only changed
-        for field in ("title", "description", "priority", "status"):
+        for field in ("title", "description", "priority", "status", "due_date"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
         return self
