@@ -29,5 +29,12 @@
     { "any_of": ["is_task_creator", "is_task_assignee"], "deny": "Only the task creator or the assignee can update this task" },
     { "any_of": ["task_has_assignee"], "deny": "A task must have an assignee before it can be completed", "error": "business_rule" },
     { "required_fields": ["title", "description"], "deny": "Task cannot be completed. Missing required information: {missing}", "error": "business_rule" }
+  ],
+
+  "document:view": [
+    { "any_of": ["is_project_member"], "deny": "Only project members can view this project's documents" }
+  ],
+  "document:manage": [
+    { "any_of": ["is_project_owner"], "deny": "Only the project owner can add or remove documents" }
   ]
 }

@@ -11,6 +11,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { membersApi, projectsApi, tasksApi } from "../api/endpoints";
 import Avatar from "../components/Avatar";
 import BackButton from "../components/BackButton";
+import DocumentsPanel from "../components/DocumentsPanel";
 import Icon from "../components/Icon";
 import KanbanBoard from "../components/KanbanBoard";
 import ProjectForm from "../components/ProjectForm";
@@ -249,8 +250,11 @@ export default function ProjectDetailsPage() {
           )}
         </section>
 
-        {/* ---------------- Members ---------------- */}
-        <MembersPanel project={project} members={members} onChanged={refreshAll} />
+        {/* ---------------- Members + Documents (right column) ---------------- */}
+        <div className="project-side">
+          <MembersPanel project={project} members={members} onChanged={refreshAll} />
+          <DocumentsPanel project={project} />
+        </div>
       </div>
 
       {modal === "edit-project" && (

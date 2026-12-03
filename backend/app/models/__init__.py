@@ -6,9 +6,10 @@ been imported. Importing `app.models` once guarantees every table is
 registered on Base.metadata.
 """
 
-from app.models.enums import TaskPriority, TaskStatus
+from app.models.enums import DocumentType, TaskPriority, TaskStatus
 from app.models.notification import Notification
 from app.models.project import Project
+from app.models.project_document import ProjectDocument
 from app.models.project_member import ProjectMember
 from app.models.revoked_token import RevokedToken
 from app.models.task import Task
@@ -21,6 +22,8 @@ __all__ = [
     "Task",
     "RevokedToken",
     "Notification",
+    "ProjectDocument",
+    "DocumentType",
     "TaskStatus",
     "TaskPriority",
 ]

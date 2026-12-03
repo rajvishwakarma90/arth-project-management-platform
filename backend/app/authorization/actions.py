@@ -26,3 +26,7 @@ class Action(str, Enum):
     TASK_UPDATE = "task:update"      # resource = a Task
     TASK_DELETE = "task:delete"      # resource = a Task
     TASK_COMPLETE = "task:complete"  # resource = a Task (moving status to "Completed")
+
+    # ---- Project document links (SOP / SOW ...)  (resource = the Project) ----
+    DOCUMENT_VIEW = "document:view"      # see the project's document links
+    DOCUMENT_MANAGE = "document:manage"  # add / remove document links

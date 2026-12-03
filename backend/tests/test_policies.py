@@ -99,6 +99,21 @@ def test_only_owner_can_manage_members(owner, member, project):
 
 
 # ---------------------------------------------------------------------------
+# DOCUMENT LINK POLICIES (resource = the project)
+# ---------------------------------------------------------------------------
+def test_members_can_view_documents(owner, member, outsider, project):
+    assert can(owner, Action.DOCUMENT_VIEW, project)
+    assert can(member, Action.DOCUMENT_VIEW, project)
+    assert not can(outsider, Action.DOCUMENT_VIEW, project)
+
+
+def test_only_owner_can_manage_documents(owner, member, outsider, project):
+    assert can(owner, Action.DOCUMENT_MANAGE, project)
+    assert not can(member, Action.DOCUMENT_MANAGE, project)
+    assert not can(outsider, Action.DOCUMENT_MANAGE, project)
+
+
+# ---------------------------------------------------------------------------
 # TASK POLICIES
 # ---------------------------------------------------------------------------
 def test_members_can_create_task(member, outsider, project):

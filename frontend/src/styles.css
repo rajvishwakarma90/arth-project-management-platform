@@ -597,8 +597,8 @@ textarea { resize: vertical; }
   text-align: center; color: var(--muted); font-size: 0.82rem;
 }
 
-/* ============================== MEMBERS ============================== */
-.members { position: sticky; top: 20px; }
+/* ============================== MEMBERS + DOCUMENTS ============================== */
+.project-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .member-list { list-style: none; padding: 0; margin: 0 0 16px; }
 .member-list li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); }
 .member-list li:last-child { border-bottom: none; }
@@ -607,6 +607,23 @@ textarea { resize: vertical; }
 .member-info .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .add-member { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--border); padding-top: 14px; }
 .add-member-row { display: flex; gap: 8px; }
+
+.doc-list { list-style: none; padding: 0; margin: 0 0 16px; }
+.doc-list li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.doc-list li:last-child { border-bottom: none; }
+.doc-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.doc-link { font-weight: 600; font-size: 0.9rem; display: inline-flex; align-items: center; gap: 5px; overflow-wrap: anywhere; }
+.doc-link .icon { font-size: 0.8rem; flex-shrink: 0; }
+.doc-type {
+  flex-shrink: 0; min-width: 44px; text-align: center; padding: 3px 6px; border-radius: 6px;
+  font-size: 0.7rem; font-weight: 700; letter-spacing: 0.03em;
+}
+.doc-sop { background: var(--primary-soft); color: var(--primary-text); }
+.doc-sow { background: color-mix(in srgb, #10b981 15%, transparent); color: color-mix(in srgb, #10b981 70%, var(--text)); } /* readable in light and dark */
+.doc-other { background: var(--surface-hover); color: var(--muted); }
+.add-doc { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 14px; }
+.add-doc-row { display: flex; gap: 8px; }
+.add-doc-row select { flex: 1; }
 
 /* ============================== TASK TABLE ============================== */
 .task-table { display: flex; flex-direction: column; margin-bottom: 8px; }
@@ -719,7 +736,7 @@ textarea { resize: vertical; }
   .project-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .project-layout, .task-layout { grid-template-columns: minmax(0, 1fr); }
-  .members, .task-side { position: static; }
+  .task-side { position: static; }
 }
 
 @media (max-width: 900px) {

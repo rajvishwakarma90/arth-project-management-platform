@@ -19,3 +19,9 @@ class TaskPriority(str, Enum):
     LOW = "Low"
     MEDIUM = "Medium"
     HIGH = "High"
+
+
+class DocumentType(str, Enum):
+    SOP = "SOP"      # Standard Operating Procedure - HOW the work is done
+    SOW = "SOW"      # Statement of Work - WHAT is delivered (scope, deadlines)
+    OTHER = "Other"  # anything else: design files, specs, notes ...
