@@ -137,8 +137,17 @@ export default function ProjectDetailsPage() {
     refreshAll();
   }
 
+  // "Try again": show the loading skeleton first, then load again.
+  // (Calling loadProject alone cleared the error while project was still
+  //  empty, so the page tried to draw project.name and went blank.)
+  function retryLoad() {
+    setLoading(true);
+    loadProject();
+  }
+
   if (loading) return <Skeleton rows={4} height={90} />;
-  if (error && !project) return <ErrorMessage message={error} onRetry={loadProject} />;
+  // Never draw the page without a project (e.g. 403 for a non-member).
+  if (!project) return <ErrorMessage message={error || "Project could not be loaded"} onRetry={retryLoad} />;
 
   return (
     <>
@@ -332,7 +341,11 @@ function MembersPanel({ project, members, onChanged }) {
           </label>
           <div className="add-member-row">
             <input id="member-email" type="email" placeholder="teammate@example.com" value={email}
-              onChange={(e) => setEmail(e.target.value)} required aria-label="Member email" />
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setError(""); // the old error disappears as soon as the email is changed
+              }}
+              required aria-label="Member email" />
             <button className="btn btn-primary" disabled={busy}>
               {busy ? "Adding..." : "Add"}
             </button>
