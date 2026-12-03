@@ -7,7 +7,7 @@ API TESTS for project members.
 
 import pytest
 
-from app.models import Task
+from app.models import Notification, Task
 
 
 @pytest.fixture
@@ -48,6 +48,36 @@ def test_owner_can_add_member_by_email(client, owner, teammate, project_id):
 
     # the new member can now view the project
     assert client.get(f"/api/projects/{project_id}", headers=teammate_headers).status_code == 200
+
+
+def test_added_member_gets_notification(client, db_session, owner, teammate, project_id):
+    teammate_id, teammate_headers = teammate
+    _, headers = owner
+    client.post(members_url(project_id), json={"email": "teammate@test.com"}, headers=headers)
+
+    db_session.expire_all()
+    sent = db_session.query(Notification).filter(Notification.event_type == "member_added").all()
+    assert len(sent) == 1                                  # only the new member, not the owner
+    assert sent[0].user_id == teammate_id
+    assert sent[0].recipient_email == "teammate@test.com"
+    assert sent[0].subject == "[ARTH PM] You were added to project: Website"
+    assert "Owner added you to the project \"Website\"" in sent[0].body
+    assert sent[0].task_id is None                         # about a project, not a task
+    assert sent[0].project_id == project_id                # -> "Open project" link in the app
+    assert "Log in" not in sent[0].body                    # reads well in the app too (already logged in)
+
+    # it also shows up in the new member's in-app notifications
+    items = client.get("/api/notifications", headers=teammate_headers).json()["data"]["items"]
+    assert [n["event_type"] for n in items] == ["member_added"]
+    assert items[0]["project_id"] == project_id
+
+
+def test_failed_add_sends_no_notification(client, db_session, owner, teammate, project_id):
+    _, headers = owner
+    client.post(members_url(project_id), json={"email": "teammate@test.com"}, headers=headers)
+    client.post(members_url(project_id), json={"email": "teammate@test.com"}, headers=headers)  # 409 duplicate
+    db_session.expire_all()
+    assert db_session.query(Notification).filter(Notification.event_type == "member_added").count() == 1
 
 
 def test_add_same_member_twice_returns_409(client, owner, teammate, project_id):

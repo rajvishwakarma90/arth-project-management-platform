@@ -766,6 +766,31 @@ textarea { resize: vertical; }
   .task-title, .task-project { grid-column: 1 / -1; }
 }
 
+/* ---------- Unread notifications badge ---------- */
+.nav-badge {
+  margin-left: auto; min-width: 20px; height: 20px; padding: 0 6px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border-radius: 999px; background: var(--danger); color: #fff;
+  font-size: 0.72rem; font-weight: 700; line-height: 1;
+  animation: badge-pulse 2s ease-out infinite;
+}
+/* a soft red ring grows and fades: noticeable, not annoying */
+@keyframes badge-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--danger) 55%, transparent); }
+  70% { box-shadow: 0 0 0 7px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.menu-btn { position: relative; }
+.menu-dot {
+  position: absolute; top: 6px; right: 6px; width: 9px; height: 9px;
+  border-radius: 50%; background: var(--danger); border: 2px solid var(--surface);
+  animation: badge-pulse 2s ease-out infinite;
+}
+/* unread item on the Notifications page */
+.notification.unread { border-left: 3px solid var(--primary); }
+.notification.unread .notification-text strong { font-weight: 800; }
+.unread-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); flex-shrink: 0; }
+
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }

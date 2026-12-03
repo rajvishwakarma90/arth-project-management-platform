@@ -46,4 +46,7 @@ export const dashboardApi = {
 
 export const notificationsApi = {
   list: (params) => api.get("/api/notifications", { params }).then(unwrap),
+  unreadCount: () => api.get("/api/notifications/unread-count").then(unwrap),
+  markRead: (id) => api.patch(`/api/notifications/${id}/read`).then(unwrap),
+  markAllRead: () => api.patch("/api/notifications/read-all").then(unwrap),
 };

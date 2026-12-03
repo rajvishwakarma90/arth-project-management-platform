@@ -13,6 +13,7 @@ import os
 # Must be set BEFORE the app (and its settings) are imported.
 os.environ["BCRYPT_ROUNDS"] = "4"      # fast password hashing, tests only
 os.environ["EMAIL_ENABLED"] = "false"  # never send real emails from tests
+os.environ["DEADLINE_REMINDERS_ENABLED"] = "false"  # no background timer; tests call the job directly
 
 import pytest  # noqa: E402  (imports after the env setup on purpose)
 from fastapi.testclient import TestClient

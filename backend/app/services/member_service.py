@@ -7,6 +7,7 @@ RULES (assumptions written in the README):
   * The owner can never be removed from their own project.
   * When someone is removed, tasks assigned to them in that project become
     UNASSIGNED - they should not keep work in a project they can't see.
+  * When someone is added, they get an email + in-app notification.
 """
 
 import logging
@@ -19,6 +20,7 @@ from app.core.exceptions import BusinessRuleError, ConflictError, NotFoundError
 from app.models import ProjectMember, Task, User
 from app.schemas.member import AddMemberRequest, MemberResponse
 from app.services.auth_service import get_user_by_email
+from app.services.notification_service import notify_member_added
 from app.services.project_service import get_project_or_404
 
 logger = logging.getLogger(__name__)
@@ -56,7 +58,10 @@ def list_members(db: Session, current_user: User, project_id: int) -> list[Membe
     return [_to_response(m, project.owner_id) for m in members]
 
 
-def add_member(db: Session, current_user: User, project_id: int, data: AddMemberRequest) -> MemberResponse:
+def add_member(
+    db: Session, current_user: User, project_id: int, data: AddMemberRequest
+) -> tuple[MemberResponse, list[int]]:
+    """Returns (the new member, notification ids to email in the background)."""
     project = get_project_or_404(db, project_id)
     authorize(current_user, Action.PROJECT_MANAGE_MEMBERS, project)
 
@@ -72,10 +77,13 @@ def add_member(db: Session, current_user: User, project_id: int, data: AddMember
 
     member = ProjectMember(project_id=project_id, user_id=user.id)
     db.add(member)
+    # "You were added to project X" - saved in the SAME transaction as the
+    # membership, so we never have one without the other.
+    notification_ids = notify_member_added(db, project, user, current_user)
     db.commit()
     db.refresh(member)
     logger.info("User %s added to project %s by user %s", user.id, project_id, current_user.id)
-    return _to_response(member, project.owner_id)
+    return _to_response(member, project.owner_id), notification_ids
 
 
 def remove_member(db: Session, current_user: User, project_id: int, user_id: int) -> None:

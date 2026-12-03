@@ -163,3 +163,75 @@ def test_user_sees_only_own_notifications(client, db_session, create_user):
 
 def test_notifications_require_login(client):
     assert client.get("/api/notifications").status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# API: read / unread (the red badge)
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def inbox(client, db_session, create_user):
+    """Alice has 3 unread notifications, Bob has none."""
+    alice_id, alice_headers = create_user(name="Alice", email="alice@test.com")
+    _, bob_headers = create_user(name="Bob", email="bob@test.com")
+    rows = [
+        Notification(user_id=alice_id, event_type="task_assigned", recipient_email="alice@test.com",
+                     subject=f"Task {i}", body="...", status="sent")
+        for i in range(3)
+    ]
+    db_session.add_all(rows)
+    db_session.commit()
+    return {"alice": alice_headers, "bob": bob_headers, "ids": [r.id for r in rows]}
+
+
+def unread(client, headers):
+    return client.get("/api/notifications/unread-count", headers=headers).json()["data"]["unread"]
+
+
+def test_new_notifications_are_unread(client, inbox):
+    assert unread(client, inbox["alice"]) == 3
+    assert unread(client, inbox["bob"]) == 0
+    items = client.get("/api/notifications", headers=inbox["alice"]).json()["data"]["items"]
+    assert all(n["is_read"] is False and n["read_at"] is None for n in items)
+
+
+def test_mark_one_as_read(client, inbox):
+    response = client.patch(f"/api/notifications/{inbox['ids'][0]}/read", headers=inbox["alice"])
+    assert response.status_code == 200
+    assert response.json()["data"]["is_read"] is True
+    assert unread(client, inbox["alice"]) == 2
+
+
+def test_mark_as_read_twice_keeps_first_time(client, inbox):
+    first = client.patch(f"/api/notifications/{inbox['ids'][0]}/read", headers=inbox["alice"]).json()["data"]
+    second = client.patch(f"/api/notifications/{inbox['ids'][0]}/read", headers=inbox["alice"]).json()["data"]
+    assert first["read_at"] == second["read_at"]
+
+
+def test_cannot_mark_someone_elses_notification(client, inbox):
+    response = client.patch(f"/api/notifications/{inbox['ids'][0]}/read", headers=inbox["bob"])
+    assert response.status_code == 404           # not even revealed that it exists
+    assert unread(client, inbox["alice"]) == 3   # Alice's stays unread
+
+
+def test_mark_missing_notification_returns_404(client, inbox):
+    assert client.patch("/api/notifications/9999/read", headers=inbox["alice"]).status_code == 404
+
+
+def test_mark_all_as_read_only_touches_my_notifications(client, db_session, inbox):
+    # Bob gets one too, to prove "read-all" by Alice doesn't touch it
+    bob_id = client.get("/api/auth/me", headers=inbox["bob"]).json()["data"]["id"]
+    db_session.add(Notification(user_id=bob_id, event_type="task_assigned", recipient_email="bob@test.com",
+                                subject="Bob's", body="...", status="sent"))
+    db_session.commit()
+
+    response = client.patch("/api/notifications/read-all", headers=inbox["alice"])
+    assert response.status_code == 200
+    assert response.json()["message"] == "3 notification(s) marked as read"
+    assert unread(client, inbox["alice"]) == 0
+    assert unread(client, inbox["bob"]) == 1
+
+
+def test_unread_endpoints_require_login(client):
+    assert client.get("/api/notifications/unread-count").status_code == 401
+    assert client.patch("/api/notifications/read-all").status_code == 401
+    assert client.patch("/api/notifications/1/read").status_code == 401

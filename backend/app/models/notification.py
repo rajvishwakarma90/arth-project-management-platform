@@ -34,6 +34,12 @@ class Notification(Base):
         ForeignKey("tasks.id", ondelete="SET NULL"), index=True, nullable=True
     )
 
+    # Which project it is about - lets the app show an "Open project" link
+    # (e.g. for "You were added to project X"). SET NULL if the project is deleted.
+    project_id: Mapped[int | None] = mapped_column(
+        ForeignKey("projects.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+
     event_type: Mapped[str] = mapped_column(String(50), nullable=False)  # e.g. "task_assigned"
     recipient_email: Mapped[str] = mapped_column(String(255), nullable=False)
     subject: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -44,6 +50,9 @@ class Notification(Base):
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    # When the user OPENED it in the app. Empty = unread (red badge in the sidebar).
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["User"] = relationship()
 

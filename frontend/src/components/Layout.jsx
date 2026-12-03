@@ -7,6 +7,7 @@ import { useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useFeedback } from "../context/FeedbackContext";
+import useUnreadCount from "../hooks/useUnreadCount";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
 import ThemeSwitch from "./ThemeSwitch";
@@ -39,6 +40,7 @@ export default function Layout() {
   const { confirm } = useFeedback();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const unread = useUnreadCount(); // red badge on "Notifications"
 
   async function handleLogout() {
     const ok = await confirm({ title: "Log out?", message: "You will need to log in again to continue.", confirmText: "Logout" });
@@ -66,6 +68,11 @@ export default function Layout() {
             <NavLink key={link.to} to={link.to} end={link.end}>
               <Icon name={link.icon} />
               {link.label}
+              {link.to === "/notifications" && unread > 0 && (
+                <span className="nav-badge" aria-label={`${unread} unread`}>
+                  {unread > 9 ? "9+" : unread}
+                </span>
+              )}
             </NavLink>
           ))}
         </nav>
@@ -89,8 +96,9 @@ export default function Layout() {
       {/* ---------- Main ---------- */}
       <div className="main">
         <header className="topbar">
-          <button className="icon-btn" onClick={() => setMenuOpen(true)} aria-label="Open menu">
+          <button className="icon-btn menu-btn" onClick={() => setMenuOpen(true)} aria-label="Open menu">
             <Icon name="menu" />
+            {unread > 0 && <span className="menu-dot" aria-hidden="true" />}
           </button>
           <Logo />
           <Avatar name={user?.name} size={30} />

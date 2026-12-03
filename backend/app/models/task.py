@@ -62,6 +62,11 @@ class Task(TimestampMixin, Base):
 
     due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    # "Deadline approaching" reminder: the due date we ALREADY sent a reminder
+    # for. Stops duplicate reminders; if the due date is moved, the two values
+    # differ again, so the new date gets its own reminder.
+    due_reminder_sent_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     # ---- Relationships ----
     project: Mapped["Project"] = relationship(back_populates="tasks")
     # Two relationships point to the same table (users), so we must tell

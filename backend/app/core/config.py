@@ -54,6 +54,13 @@ class Settings(BaseSettings):
     SMTP_FROM: str = "ARTH PM <no-reply@arth-pm.local>"
     SMTP_TIMEOUT_SECONDS: int = 10
 
+    # ---- "Deadline approaching" reminders ----
+    # A background job inside the backend checks every N minutes for tasks
+    # that are due soon and emails the assignee + creator (once per due date).
+    DEADLINE_REMINDERS_ENABLED: bool = True
+    DEADLINE_REMINDER_DAYS: int = 1               # 1 -> tasks due today or tomorrow
+    DEADLINE_CHECK_INTERVAL_MINUTES: int = 60
+
     @property
     def cors_origins(self) -> list[str]:
         """Turn the comma separated string into a Python list."""

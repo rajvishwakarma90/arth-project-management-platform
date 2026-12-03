@@ -62,6 +62,9 @@ services:
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
       SMTP_FROM: ${SMTP_FROM:-ARTH PM <no-reply@arth-pm.local>}
+      DEADLINE_REMINDERS_ENABLED: ${DEADLINE_REMINDERS_ENABLED:-true}
+      DEADLINE_REMINDER_DAYS: ${DEADLINE_REMINDER_DAYS:-1}
+      DEADLINE_CHECK_INTERVAL_MINUTES: ${DEADLINE_CHECK_INTERVAL_MINUTES:-60}
     depends_on:
       db:
         condition: service_healthy   # wait until Postgres is ready

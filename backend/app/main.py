@@ -5,8 +5,10 @@ Run locally with:   uvicorn app.main:app --reload
 Then open:          http://localhost:8000/docs   (Swagger UI)
 """
 
+import asyncio
 import logging
 import time
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,15 +16,34 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import setup_logging
+from app.database.connection import engine
 from app.routers import auth, dashboard, members, notifications, projects, tasks
+from app.services.reminder_service import run_reminder_loop
 
 setup_logging(settings.LOG_LEVEL)
 request_logger = logging.getLogger("app.request")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Code that runs when the app STARTS (before yield) and STOPS (after).
+
+    Starts the "deadline approaching" reminder job in the background.
+    """
+    reminder_job = None
+    if settings.DEADLINE_REMINDERS_ENABLED:
+        reminder_job = asyncio.create_task(run_reminder_loop(engine))
+    yield
+    if reminder_job:
+        reminder_job.cancel()  # stop the loop cleanly on shutdown
+        with suppress(asyncio.CancelledError):
+            await reminder_job
+
 
 app = FastAPI(
     title=settings.APP_NAME,
     description="A lightweight Jira/Trello-style project management API with PBAC authorization.",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 # ---------------------------------------------------------------------------
